@@ -15,7 +15,7 @@
  * Plugin Name:       Email Marketing Automation - Mail Mint
  * Plugin URI:        https://getwpfunnels.com/email-marketing-automation-mail-mint/
  * Description:       Effortless 📧 email marketing automation tool to collect & manage leads, run email campaigns, and initiate basic email automation.
- * Version:           1.32.1
+ * Version:           1.32.2
 
  * Author:            WPFunnels Team
  * Author URI:        https://getwpfunnels.com/
@@ -37,7 +37,7 @@ if ( ! defined( 'WPINC' ) ) {
  * Start at version 1.0.0 and use SemVer - https://semver.org
  * Rename this for your plugin and update it as you release new versions.
  */
-define( 'MRM_VERSION', '1.32.1' );
+define( 'MRM_VERSION', '1.32.2' );
 define( 'MAILMINT', 'mailmint' );
 define( 'MRM_DB_VERSION', '1.18.0' );
 define( 'MINT_DEV_MODE', false );
@@ -689,6 +689,13 @@ if ( ! function_exists( 'init_mail_mint_telemetry' ) ) {
 		} );
 	}
 }
+
+/*
+ * Guard the telemetry consent links (optin/optout) before any Linno SDK copy
+ * handles them. Registered outside the SDK so it holds whichever plugin's SDK
+ * copy wins the shared-namespace class collision.
+ */
+\Mint\MRM\Internal\Tracking\TelemetryConsentGuard::init();
 init_mail_mint_telemetry();
 
 /**

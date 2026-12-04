@@ -143,6 +143,11 @@
             },
             "time": "2026-06-01T06:07:39+00:00",
             "type": "library",
+            "extra": {
+                "patches_applied": {
+                    "Require capability and nonce for telemetry consent opt-in/opt-out": "patches/linno-telemetry-consent-authz.patch"
+                }
+            },
             "installation-source": "dist",
             "autoload": {
                 "psr-4": {

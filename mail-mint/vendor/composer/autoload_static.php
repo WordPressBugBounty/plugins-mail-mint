@@ -440,6 +440,7 @@ class ComposerStaticInit3a0c92364a629bfdef82464f77fd42f7
         'Mint\\MRM\\Internal\\Templates\\TemplateHandler' => __DIR__ . '/../..' . '/app/Internal/Templates/TemplateHandler.php',
         'Mint\\MRM\\Internal\\Tracking\\ActivityTrail' => __DIR__ . '/../..' . '/app/Internal/Tracking/ActivityTrail.php',
         'Mint\\MRM\\Internal\\Tracking\\EventTracker' => __DIR__ . '/../..' . '/app/Internal/Tracking/EventTracker.php',
+        'Mint\\MRM\\Internal\\Tracking\\TelemetryConsentGuard' => __DIR__ . '/../..' . '/app/Internal/Tracking/TelemetryConsentGuard.php',
         'Mint\\MRM\\Internal\\UsageReport\\UsageReportScheduler' => __DIR__ . '/../..' . '/app/Internal/UsageReport/UsageReportScheduler.php',
         'Mint\\MRM\\Scheduler\\AbstractActionScheduler' => __DIR__ . '/../..' . '/app/Scheduler/AbstractActionScheduler.php',
         'Mint\\MRM\\Utilites\\Helper\\AnimatedGif' => __DIR__ . '/../..' . '/app/Utilities/Helper/GIFEncoder.php',

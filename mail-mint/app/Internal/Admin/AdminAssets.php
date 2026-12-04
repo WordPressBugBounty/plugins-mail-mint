@@ -313,6 +313,9 @@ class AdminAssets {
 			        'currency_format'                => $wc_active ? html_entity_decode( get_woocommerce_currency_symbol() ) : '',
 			        'is_mailmint_pro_active'         => MrmCommon::is_mailmint_pro_active(),
 			        'is_mailmint_pro_license_active' => MrmCommon::is_mailmint_pro_license_active(),
+			        // Older Pro versions evaluate "Email was sent" with no campaign as "no contacts", so
+			        // the campaign stays required for that filter until Pro reports support for it.
+			        'ee_sent_campaign_optional'      => ! defined( 'MAIL_MINT_PRO_VERSION' ) || (bool) apply_filters( 'mail_mint_segment_email_sent_campaign_optional', false ),
 			        'is_edd_active'                  => HelperFunctions::is_edd_active(),
 			        'is_rextheme_active'             => HelperFunctions::is_rextheme_active(),
                     'contacts_map_attrs'             => MrmCommon::import_contacts_map_attrs(),
@@ -361,6 +364,8 @@ class AdminAssets {
                     // Read by the campaign screens' MaillerWaring notice (key spelling is what the JS expects).
                     'smtp_warring'                   => SendingHealth::get_campaign_notice(),
                     'mint_mail_home_url'             => home_url(),
+                    // Required by the form preview iframe (see FormBuilderHelper::mint_form_builder_preview).
+                    'form_preview_nonce'             => wp_create_nonce( 'mint_form_preview' ),
                     'unsubscribe_reasons'            => UnsubscribeReasons::get_reasons(),
                     'wp_user_roles'                  => MrmCommon::get_wp_user_roles(),
                     'ai_settings'                    => \Mint\MRM\Internal\AI\Settings\AISettings::publicState(),

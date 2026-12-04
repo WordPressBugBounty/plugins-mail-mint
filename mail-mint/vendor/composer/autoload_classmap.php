@@ -375,6 +375,7 @@ return array(
     'Mint\\MRM\\Internal\\Templates\\TemplateHandler' => $baseDir . '/app/Internal/Templates/TemplateHandler.php',
     'Mint\\MRM\\Internal\\Tracking\\ActivityTrail' => $baseDir . '/app/Internal/Tracking/ActivityTrail.php',
     'Mint\\MRM\\Internal\\Tracking\\EventTracker' => $baseDir . '/app/Internal/Tracking/EventTracker.php',
+    'Mint\\MRM\\Internal\\Tracking\\TelemetryConsentGuard' => $baseDir . '/app/Internal/Tracking/TelemetryConsentGuard.php',
     'Mint\\MRM\\Internal\\UsageReport\\UsageReportScheduler' => $baseDir . '/app/Internal/UsageReport/UsageReportScheduler.php',
     'Mint\\MRM\\Scheduler\\AbstractActionScheduler' => $baseDir . '/app/Scheduler/AbstractActionScheduler.php',
     'Mint\\MRM\\Utilites\\Helper\\AnimatedGif' => $baseDir . '/app/Utilities/Helper/GIFEncoder.php',

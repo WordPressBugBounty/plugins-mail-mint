@@ -65,6 +65,10 @@ class FormAction implements Action {
 					$form_data['form_id'] = intval( $value );
 				} else {
 					$sanitized_key = sanitize_key( $key );
+					// Identity columns are never settable through meta (link-token takeover).
+					if ( in_array( $sanitized_key, \MRM\Common\MrmCommon::get_reserved_contact_keys(), true ) ) {
+						continue;
+					}
 					if ( ! empty( $sanitized_key ) ) {
 						$sanitized_value = is_array( $value )
 							? array_map( 'sanitize_textarea_field', $value )

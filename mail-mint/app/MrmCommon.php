@@ -170,6 +170,10 @@ class MrmCommon {
 	 */
 	public static function ensure_link_token( $contact_id, $email = null, $hash = null ) {
 		global $wpdb;
+		// `$hash` is intentionally unused: the stored value is the only trusted source.
+		unset( $hash );
+
+		static $cache = array();
 
 		$contact_id = (int) $contact_id;
 		$table      = $wpdb->prefix . ContactSchema::$table_name;
@@ -178,45 +182,113 @@ class MrmCommon {
 			// Some senders build a contact array by hand (transactional automation mail)
 			// and carry no id. `email` is indexed, so recovering the row is cheap — and
 			// without it those messages would carry no unsubscribe link at all.
-			if ( empty( $email ) ) {
+			if ( empty( $email ) || ! is_string( $email ) ) {
 				return '';
 			}
 
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT `id`, `email`, `hash` FROM {$table} WHERE `email` = %s", $email ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( empty( $row['id'] ) ) {
+			$contact_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT `id` FROM {$table} WHERE `email` = %s", $email ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			if ( $contact_id <= 0 ) {
 				return '';
 			}
-
-			$contact_id = (int) $row['id'];
-			$email      = isset( $row['email'] ) ? $row['email'] : '';
-			$hash       = isset( $row['hash'] ) ? $row['hash'] : '';
-		} elseif ( null === $email || null === $hash ) {
-			// Only query when the caller could not supply the row it already had in hand.
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT `email`, `hash` FROM {$table} WHERE `id` = %d", $contact_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			if ( empty( $row ) ) {
-				return '';
-			}
-			$email = isset( $row['email'] ) ? $row['email'] : '';
-			$hash  = isset( $row['hash'] ) ? $row['hash'] : '';
 		}
 
-		if ( ! self::is_legacy_link_token( $hash, $email ) ) {
-			return (string) $hash;
+		if ( isset( $cache[ $contact_id ] ) ) {
+			return $cache[ $contact_id ];
+		}
+
+		// Caller-supplied email/hash are never trusted when an id is known: they can
+		// originate from visitor-controlled contact meta. Always read the stored row.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT `email`, `hash` FROM {$table} WHERE `id` = %d", $contact_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( empty( $row ) ) {
+			return '';
+		}
+		$stored_email = isset( $row['email'] ) ? $row['email'] : '';
+		$stored_hash  = isset( $row['hash'] ) ? (string) $row['hash'] : '';
+
+		if ( ! self::is_legacy_link_token( $stored_hash, $stored_email ) ) {
+			$cache[ $contact_id ] = $stored_hash;
+			return $stored_hash;
 		}
 
 		$token = self::get_rand_hash();
 
-		$updated = $wpdb->update(
-			$table,
-			array( 'hash' => $token ),
-			array( 'id' => $contact_id ),
-			array( '%s' ),
-			array( '%d' )
-		); // db call ok. ; no-cache ok.
+		// Compare-and-set on the old stored hash so concurrent senders never overwrite
+		// each other's freshly issued token.
+		if ( null === $row['hash'] ) {
+			$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET `hash` = %s WHERE `id` = %d AND `hash` IS NULL", $token, $contact_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		} else {
+			$updated = $wpdb->query( $wpdb->prepare( "UPDATE {$table} SET `hash` = %s WHERE `id` = %d AND `hash` = %s", $token, $contact_id, $stored_hash ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		}
 
 		// A failed write must not hand out a token the database does not hold, or the
 		// link would 404 for the recipient. Fall back to no link rather than a broken one.
-		return false === $updated ? '' : $token;
+		if ( false === $updated ) {
+			return '';
+		}
+
+		if ( 0 === $updated ) {
+			// Lost the race: another process rotated it. Return what is stored now.
+			$current = (string) $wpdb->get_var( $wpdb->prepare( "SELECT `hash` FROM {$table} WHERE `id` = %d", $contact_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			if ( '' === $current || self::is_legacy_link_token( $current, $stored_email ) ) {
+				return '';
+			}
+			$cache[ $contact_id ] = $current;
+			return $current;
+		}
+
+		$cache[ $contact_id ] = $token;
+		return $token;
+	}
+
+	/**
+	 * Contact keys that visitor-controlled meta must never override.
+	 *
+	 * Every `mint_contacts` column plus the `meta_fields` container.
+	 *
+	 * @return string[]
+	 * @since 1.32.2
+	 */
+	public static function get_reserved_contact_keys() {
+		return array(
+			'id',
+			'wp_user_id',
+			'hash',
+			'email',
+			'first_name',
+			'last_name',
+			'scores',
+			'source',
+			'status',
+			'stage',
+			'last_activity',
+			'created_by',
+			'created_at',
+			'updated_at',
+			'meta_fields',
+		);
+	}
+
+	/**
+	 * Flatten `meta_fields` into the contact array without letting meta shadow real columns.
+	 *
+	 * @param array $contact Contact row, optionally holding a `meta_fields` array.
+	 *
+	 * @return array Contact with meta merged in; real columns always win. `meta_fields` removed.
+	 * @since 1.32.2
+	 */
+	public static function flatten_contact_meta( $contact ) {
+		if ( ! is_array( $contact ) ) {
+			return array();
+		}
+		$meta = isset( $contact['meta_fields'] ) && is_array( $contact['meta_fields'] ) ? $contact['meta_fields'] : array();
+		unset( $contact['meta_fields'] );
+		$reserved = array_flip( self::get_reserved_contact_keys() );
+		foreach ( array_keys( $meta ) as $key ) {
+			if ( is_string( $key ) && isset( $reserved[ strtolower( trim( $key ) ) ] ) ) {
+				unset( $meta[ $key ] );
+			}
+		}
+		return array_merge( $meta, $contact );
 	}
 
 

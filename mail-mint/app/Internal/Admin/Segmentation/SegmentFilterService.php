@@ -1132,7 +1132,7 @@ class SegmentFilterService {
 					SELECT DISTINCT be.contact_id
 					FROM {$be_table} be
 					INNER JOIN {$bm_table} bm ON be.id = bm.mint_email_id
-					WHERE be.campaign_id IN ({$placeholders})
+					WHERE be.contact_id IS NOT NULL AND be.campaign_id IN ({$placeholders})
 					  AND bm.meta_key = 'is_open' AND bm.meta_value = '1'
 				)",
 				...$campaign_ids
@@ -1184,7 +1184,7 @@ class SegmentFilterService {
 				SELECT DISTINCT be.contact_id
 				FROM {$be_table} be
 				INNER JOIN {$bm_table} bm ON be.id = bm.mint_email_id
-				WHERE be.campaign_id IN ({$placeholders})
+				WHERE be.contact_id IS NOT NULL AND be.campaign_id IN ({$placeholders})
 				  AND bm.meta_key = 'is_open' AND bm.meta_value = '1'
 			)",
 			...$campaign_ids
@@ -1196,7 +1196,13 @@ class SegmentFilterService {
 
 		$campaign_ids = array_filter( array_map( 'intval', $filter_value ), function( $v ) { return $v > 0; } );
 		if ( empty( $campaign_ids ) ) {
-			return '1=0';
+			// No campaign scope: any sent email (campaign, automation or single email).
+			$in_or_not = ( isset( $filter['operator'] ) && 'none' === $filter['operator'] ) ? 'NOT IN' : 'IN';
+			$be_table  = $wpdb->prefix . 'mint_broadcast_emails';
+			return "c1.id {$in_or_not} (
+				SELECT DISTINCT contact_id FROM {$be_table}
+				WHERE contact_id IS NOT NULL AND status = 'sent'
+			)";
 		}
 
 		$operator     = isset( $filter['operator'] ) ? $filter['operator'] : 'any';
@@ -1207,7 +1213,7 @@ class SegmentFilterService {
 			return $wpdb->prepare(
 				"c1.id NOT IN (
 					SELECT DISTINCT contact_id FROM {$be_table}
-					WHERE campaign_id IN ({$placeholders}) AND status = 'sent'
+					WHERE contact_id IS NOT NULL AND campaign_id IN ({$placeholders}) AND status = 'sent'
 				)",
 				...$campaign_ids
 			);
@@ -1249,7 +1255,7 @@ class SegmentFilterService {
 		return $wpdb->prepare(
 			"c1.id NOT IN (
 				SELECT DISTINCT contact_id FROM {$be_table}
-				WHERE campaign_id IN ({$placeholders}) AND status = 'sent'
+				WHERE contact_id IS NOT NULL AND campaign_id IN ({$placeholders}) AND status = 'sent'
 			)",
 			...$campaign_ids
 		);
@@ -1274,7 +1280,7 @@ class SegmentFilterService {
 		$in_or_not = ( 'none' === $operator ) ? 'NOT IN' : 'IN';
 		$raw_sql   = "c1.id {$in_or_not} (
 			SELECT DISTINCT contact_id FROM {$be_table}
-			WHERE status = 'failed'{$campaign_clause}
+			WHERE contact_id IS NOT NULL AND status = 'failed'{$campaign_clause}
 		)";
 
 		return ! empty( $prepare_args ) ? $wpdb->prepare( $raw_sql, ...$prepare_args ) : $raw_sql;
@@ -1306,7 +1312,7 @@ class SegmentFilterService {
 			SELECT DISTINCT be.contact_id
 			FROM {$be_table} be
 			INNER JOIN {$bm_table} bm ON be.id = bm.mint_email_id
-			WHERE bm.meta_key = 'is_click' AND bm.meta_value = '1'{$timeframe_sql}
+			WHERE be.contact_id IS NOT NULL AND bm.meta_key = 'is_click' AND bm.meta_value = '1'{$timeframe_sql}
 		)";
 	}
 
@@ -1333,7 +1339,7 @@ class SegmentFilterService {
 				SELECT DISTINCT be.contact_id
 				FROM {$be_table} be
 				INNER JOIN {$bm_table} bm ON be.id = bm.mint_email_id
-				WHERE bm.meta_key = 'is_open' AND bm.meta_value = '1'{$campaign_clause}{$timeframe_sql}
+				WHERE be.contact_id IS NOT NULL AND bm.meta_key = 'is_open' AND bm.meta_value = '1'{$campaign_clause}{$timeframe_sql}
 			)";
 			return ! empty( $prepare_args ) ? $wpdb->prepare( $raw, ...$prepare_args ) : $raw;
 		}
@@ -1385,7 +1391,7 @@ class SegmentFilterService {
 				SELECT DISTINCT be.contact_id
 				FROM {$be_table} be
 				INNER JOIN {$bm_table} bm ON be.id = bm.mint_email_id
-				WHERE bm.meta_key = 'is_click' AND bm.meta_value = '1'{$campaign_clause}{$timeframe_sql}
+				WHERE be.contact_id IS NOT NULL AND bm.meta_key = 'is_click' AND bm.meta_value = '1'{$campaign_clause}{$timeframe_sql}
 			)";
 			return ! empty( $prepare_args ) ? $wpdb->prepare( $raw, ...$prepare_args ) : $raw;
 		}

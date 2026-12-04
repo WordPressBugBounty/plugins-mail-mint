@@ -432,7 +432,7 @@ class EmailHistoryController extends AdminBaseController {
 		// Fetch contact and flatten meta_fields — required for custom-field merge tags.
 		$contact = ! empty( $row->contact_id ) ? ContactModel::get( (int) $row->contact_id ) : null;
 		if ( $contact && isset( $contact['meta_fields'] ) && is_array( $contact['meta_fields'] ) ) {
-			$contact = array_merge( $contact, $contact['meta_fields'] );
+			$contact = \MRM\Common\MrmCommon::flatten_contact_meta( $contact );
 			unset( $contact['meta_fields'] );
 		}
 

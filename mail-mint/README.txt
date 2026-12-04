@@ -5,7 +5,7 @@ Tags: woocommerce emails, email automation, email marketing, AI, email, newslett
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag:  1.32.1
+Stable tag:  1.32.2
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -585,6 +585,21 @@ No! The AI Assistant at Mail Mint will not push anything live or change anything
 10. Visual Automation Workflow
 
 == Changelog ==
+= 1.32.2 (2026-12-03) =
+* New: Email builder text toolbar now offers font sizes, including a custom size, and justified text alignment.
+* New: Undo and Redo buttons in the email builder header.
+* New: Email builder auto-saves your draft, and offers "Save and close" when you leave with unsaved changes.
+* New: Border picker in the email builder.
+* Improvement: Opened Email, Clicked Link and Email Bounced segment filters can now match any email (campaign, automation or single) when no campaign is selected.
+* Improvement: Email engagement segments keep their saved operator, timeframe and campaigns when opened for editing.
+* Improvement: New links in the email builder use a standard link color instead of the body text color.
+* Fix: Email engagement segments using "None" no longer match zero contacts when deleted contacts exist.
+* Fix: Delay date and time fields in email sequences appearing blank from the second email onward.
+* Fix: Improved Mail Mint dashboard security to prevent unauthorized requests to WordPress endpoints.
+* Fix: Strengthened contact data validation to prevent form submissions from modifying protected contact identity information used in email links.
+* Fix: Mail Mint form previews now respect WordPress password protection and no longer expose protected post content.
+* Fix: Strengthened administrator permission checks to prevent unauthorized changes to Mail Mint usage-tracking preferences.
+
 = 1.32.1 (2026-11-25) =
 * New: Segment contacts by their Easy Digital Downloads purchases, including specific downloads, price options, categories, tags and order totals. (Pro)
 * Fix: Security issue where abandoned cart data could be changed through cross-site requests.

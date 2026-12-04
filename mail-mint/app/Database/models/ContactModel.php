@@ -160,6 +160,42 @@ class ContactModel {
 	}
 
 	/**
+	 * Whether a meta key collides with a contact column (case-insensitive).
+	 *
+	 * @param string $key Meta key.
+	 *
+	 * @return bool
+	 * @since 1.32.2
+	 */
+	public static function is_reserved_meta_key( $key ) {
+		static $reserved = null;
+		if ( null === $reserved ) {
+			$reserved = array_flip( MrmCommon::get_reserved_contact_keys() );
+		}
+		return is_string( $key ) && isset( $reserved[ strtolower( trim( $key ) ) ] );
+	}
+
+	/**
+	 * Remove keys that collide with contact columns from a meta array.
+	 *
+	 * @param array $meta Meta key => value.
+	 *
+	 * @return array
+	 * @since 1.32.2
+	 */
+	public static function strip_reserved_meta_keys( $meta ) {
+		if ( ! is_array( $meta ) ) {
+			return array();
+		}
+		foreach ( array_keys( $meta ) as $key ) {
+			if ( self::is_reserved_meta_key( $key ) ) {
+				unset( $meta[ $key ] );
+			}
+		}
+		return $meta;
+	}
+
+	/**
 	 * Update a contact information
 	 *
 	 * @param mixed $contact_id     Contact ID.
@@ -172,6 +208,13 @@ class ContactModel {
 		if ( !$contact_id || empty( $args ) || empty( $args['meta_fields'] ) ) {
 			return false;
 		}
+		// Contact column names are never stored as meta: senders flatten meta into the
+		// contact, so a meta `id`/`hash`/`email` could impersonate another contact.
+		$args['meta_fields'] = self::strip_reserved_meta_keys( $args['meta_fields'] );
+		if ( empty( $args['meta_fields'] ) ) {
+			return false;
+		}
+
 		global $wpdb;
 		$contacts_meta_table = $wpdb->prefix . ContactMetaSchema::$table_name;
 		$now                 = current_time( 'mysql' );
@@ -569,6 +612,10 @@ class ContactModel {
 
 		$new_meta['meta_fields'] = array();
 		foreach ( $meta_results as $result ) {
+			// Ignore meta rows named like contact columns (possibly written before 1.32.2).
+			if ( self::is_reserved_meta_key( $result['meta_key'] ) ) {
+				continue;
+			}
 			// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			$new_meta['meta_fields'][ $result['meta_key'] ] = self::safe_unserialize_meta( $result['meta_value'] );
 		}
@@ -606,6 +653,9 @@ class ContactModel {
 			$cid = (int) $row['contact_id'];
 			if ( ! isset( $meta_map[ $cid ] ) ) {
 				$meta_map[ $cid ] = array( 'meta_fields' => array() );
+			}
+			if ( self::is_reserved_meta_key( $row['meta_key'] ) ) {
+				continue;
 			}
 			// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key
 			$meta_map[ $cid ]['meta_fields'][ $row['meta_key'] ] = self::safe_unserialize_meta( $row['meta_value'] );
@@ -1433,7 +1483,7 @@ class ContactModel {
 		}
 
 		if (isset($contact['meta_fields']) && is_array($contact['meta_fields'])) {
-			$contact = array_merge($contact, $contact['meta_fields']);
+			$contact = \MRM\Common\MrmCommon::flatten_contact_meta( $contact );
 			unset($contact['meta_fields']);
 		}
 

@@ -158,7 +158,7 @@ class SendMail extends AbstractAutomationAction {
 				// Get contact and merge meta fields with contact fields.
 				$contact = ContactModel::get( $contact_id );
 				if (isset($contact['meta_fields']) && is_array($contact['meta_fields'])) {
-					$contact = array_merge($contact, $contact['meta_fields']);
+					$contact = \MRM\Common\MrmCommon::flatten_contact_meta( $contact );
 					unset($contact['meta_fields']);
 				}
 

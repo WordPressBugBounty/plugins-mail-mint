@@ -13,6 +13,7 @@ namespace Mint\MRM\Internal\ShortCode;
 
 use Mint\MRM\DataBase\Models\FormModel;
 use MRM\Common\MrmCommon;
+use Mint\MRM\Internal\FormBuilder\FormBuilderHelper;
 
 /**
  * [Manages plugin's contact form shortcodes]
@@ -101,6 +102,12 @@ class FormPreview {
 	 * @since 1.0.0
 	 */
 	public function get_content() {
+		// The shortcode is registered site-wide; only form managers may see previews
+		// (unsaved drafts live in the transient below).
+		if ( ! FormBuilderHelper::current_user_can_preview_forms() ) {
+			return '';
+		}
+
 		$param   = MrmCommon::get_sanitized_get_post();
 		$get     = ! empty( $param['get'] ) ? $param['get'] : array();
 		$form_id = isset( $get['mint_preview_form_id'] ) ? absint( $get['mint_preview_form_id'] ) : 0;
@@ -159,10 +166,20 @@ class FormPreview {
 		}
 
 		// Fetch a real post to use as the page backdrop, matching MailPoet's approach.
-		$backdrop_post    = '';
-		$backdrop_title   = esc_html__( 'Sample page to preview your form', 'mrm' );
-		$backdrop_posts   = get_posts( array( 'posts_per_page' => 1, 'orderby' => 'date', 'order' => 'DESC' ) );
-		if ( ! empty( $backdrop_posts ) ) {
+		$backdrop_post  = '';
+		$backdrop_title = esc_html__( 'Sample page to preview your form', 'mrm' );
+
+		// Never a password-protected post: its body must not be shown without the password.
+		$backdrop_posts = get_posts(
+			array(
+				'posts_per_page' => 1,
+				'orderby'        => 'date',
+				'order'          => 'DESC',
+				'post_status'    => 'publish',
+				'has_password'   => false,
+			)
+		);
+		if ( ! empty( $backdrop_posts ) && ! post_password_required( $backdrop_posts[0] ) ) {
 			$backdrop_title = esc_html( get_the_title( $backdrop_posts[0] ) );
 			$post_content   = apply_filters( 'the_content', $backdrop_posts[0]->post_content );
 			$backdrop_post  = wp_kses_post( $post_content );

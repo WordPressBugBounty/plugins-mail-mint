@@ -1013,8 +1013,7 @@ class MergeTagParser
 		// done per contact as mail is generated rather than as a full-table UPDATE.
 		$hash = MrmCommon::ensure_link_token(
 			isset($contact['id']) ? $contact['id'] : 0,
-			isset($contact['email']) ? $contact['email'] : '',
-			isset($contact['hash']) ? $contact['hash'] : ''
+			isset($contact['email']) ? $contact['email'] : ''
 		);
 
 		switch ($value_key) {

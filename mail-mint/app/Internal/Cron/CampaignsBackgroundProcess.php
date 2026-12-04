@@ -397,7 +397,7 @@ class CampaignsBackgroundProcess {
 					 // Get contact from batch-loaded cache, fall back to individual load.
 					 $contact = isset( $contacts_cache[ $contact_id ] ) ? $contacts_cache[ $contact_id ] : ContactModel::get( $contact_id );
 					if ( isset( $contact['meta_fields'] ) && is_array( $contact['meta_fields'] ) ) {
-						$contact = array_merge( $contact, $contact['meta_fields'] );
+						$contact = \MRM\Common\MrmCommon::flatten_contact_meta( $contact );
 						unset( $contact['meta_fields'] );
 					}
 

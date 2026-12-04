@@ -16,6 +16,7 @@ use Mint\App\Internal\FormBuilder\MintFormBlock;
 use Mint\MRM\DataBase\Models\FormModel;
 use Mint\MRM\Internal\ShortCode\ContactForm;
 use MRM\Common\MrmCommon;
+use Mint\MRM\Utilities\Helper\PermissionManager;
 
 
 /**
@@ -43,6 +44,52 @@ class FormBuilderHelper {
 			add_action( 'wp_footer', array( $this, 'maybe_render_forms_in_footer' ), 100 );
 		}
 		add_action( 'init', array( $this, 'mint_form_builder_preview' ) );
+		add_action( 'init', array( $this, 'maybe_remove_public_preview_pages' ), 20 );
+	}
+
+	/**
+	 * Nonce action for the form preview iframe URL.
+	 *
+	 * @since 1.32.2
+	 */
+	const PREVIEW_NONCE_ACTION = 'mint_form_preview';
+
+	/**
+	 * Whether the current visitor may load the form preview page.
+	 *
+	 * The preview renders unsaved form drafts and a site post as a backdrop, so it is
+	 * limited to logged-in users who can manage Mail Mint forms.
+	 *
+	 * @return bool
+	 * @since 1.32.2
+	 */
+	public static function current_user_can_preview_forms() {
+		if ( ! is_user_logged_in() ) {
+			return false;
+		}
+		$check = PermissionManager::current_user_can( 'mint_manage_forms' );
+		return true === $check();
+	}
+
+	/**
+	 * One-time cleanup: remove preview pages published by earlier versions.
+	 *
+	 * Before 1.32.2 any visitor could create the published `mint_preview_page` post.
+	 * The page is recreated on demand by an authorised preview request.
+	 *
+	 * @return void
+	 * @since 1.32.2
+	 */
+	public function maybe_remove_public_preview_pages() {
+		if ( get_option( 'mail_mint_preview_pages_cleaned' ) ) {
+			return;
+		}
+		global $wpdb;
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s", 'mint_preview_page' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		foreach ( $ids as $id ) {
+			wp_delete_post( (int) $id, true );
+		}
+		update_option( 'mail_mint_preview_pages_cleaned', 1, true );
 	}
 
 	/**
@@ -395,6 +442,12 @@ class FormBuilderHelper {
 	public function mint_form_builder_preview() {
 		$get = MrmCommon::get_sanitized_get_post();
 		if ( isset( $get[ 'get' ]['mint_preview_page'], $get[ 'get' ]['form_preview'] ) && 'mint_form_preview' === $get[ 'get' ]['mint_preview_page'] && $get[ 'get' ]['form_preview'] ) {
+			// Without the post type registered the preview page cannot be queried or
+			// created, so unauthorised requests fall through to a normal front-end load.
+			$nonce = isset( $get['get']['_wpnonce'] ) ? $get['get']['_wpnonce'] : '';
+			if ( ! self::current_user_can_preview_forms() || ! wp_verify_nonce( $nonce, self::PREVIEW_NONCE_ACTION ) ) {
+				return;
+			}
 			$this->register_form_page_preview_post_type();
 			add_filter( 'show_admin_bar', '__return_false' );
 		}
