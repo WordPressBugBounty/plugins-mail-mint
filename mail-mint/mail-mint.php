@@ -15,7 +15,7 @@
  * Plugin Name:       Email Marketing Automation - Mail Mint
  * Plugin URI:        https://getwpfunnels.com/email-marketing-automation-mail-mint/
  * Description:       Effortless 📧 email marketing automation tool to collect & manage leads, run email campaigns, and initiate basic email automation.
- * Version:           1.32.2
+ * Version:           1.32.3
 
  * Author:            WPFunnels Team
  * Author URI:        https://getwpfunnels.com/
@@ -37,7 +37,7 @@ if ( ! defined( 'WPINC' ) ) {
  * Start at version 1.0.0 and use SemVer - https://semver.org
  * Rename this for your plugin and update it as you release new versions.
  */
-define( 'MRM_VERSION', '1.32.2' );
+define( 'MRM_VERSION', '1.32.3' );
 define( 'MAILMINT', 'mailmint' );
 define( 'MRM_DB_VERSION', '1.18.0' );
 define( 'MINT_DEV_MODE', false );
@@ -602,6 +602,61 @@ if ( ! function_exists( 'init_mail_mint_telemetry' ) ) {
 			function () use ( $send_weekly_feature_used ) {
 				$send_weekly_feature_used( 'incoming_webhook_received', 'mail-mint_telemetry_incoming_webhook_received_last_sent', array() );
 			}
+		);
+
+		/*
+		 * Workaround for linno/telemetry's daily queue flush: it sends every queued
+		 * row and deletes them only after the last one, so on a large backlog the
+		 * request times out, nothing is deleted, and the same rows are re-sent every
+		 * day. Shrink our backlog just before the flush (priority 10) so it always
+		 * finishes.
+		 *
+		 * shortcut: reaches into the SDK's queue table, remove once linno/telemetry
+		 * deletes rows as it sends them.
+		 */
+		add_action(
+			$client->get_cron_hook(),
+			function () use ( $client ) {
+				global $wpdb;
+
+				$table = $wpdb->prefix . 'linno_telemetry_queue';
+				$slug  = $client->get_slug();
+
+				// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- SDK-owned table with no API for this; table name is built from $wpdb->prefix.
+				if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+					return;
+				}
+
+				// Drop stale rows. The column holds site-local time, so the cutoff is off
+				// by the UTC offset at most, which does not matter for a 7-day window.
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$table} WHERE plugin_slug = %s AND timestamp < %s",
+						$slug,
+						gmdate( 'Y-m-d H:i:s', time() - WEEK_IN_SECONDS )
+					)
+				);
+
+				// Keep only the newest 50 rows: find the 51st newest and delete it and everything older.
+				$overflow_id = $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT id FROM {$table} WHERE plugin_slug = %s ORDER BY id DESC LIMIT 1 OFFSET 50",
+						$slug
+					)
+				);
+
+				if ( $overflow_id ) {
+					$wpdb->query(
+						$wpdb->prepare(
+							"DELETE FROM {$table} WHERE plugin_slug = %s AND id <= %d",
+							$slug,
+							$overflow_id
+						)
+					);
+				}
+				// phpcs:enable
+			},
+			5
 		);
 
 		/**

@@ -5,7 +5,7 @@ Tags: woocommerce emails, email automation, email marketing, AI, email, newslett
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag:  1.32.2
+Stable tag:  1.32.3
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -585,6 +585,9 @@ No! The AI Assistant at Mail Mint will not push anything live or change anything
 10. Visual Automation Workflow
 
 == Changelog ==
+= 1.32.3 (2026-12-07) =
+* Fix: Mail Mint usage-tracking data no longer accumulates unnecessarily or resends previously queued events during daily data submissions.
+
 = 1.32.2 (2026-12-03) =
 * New: Email builder text toolbar now offers font sizes, including a custom size, and justified text alignment.
 * New: Undo and Redo buttons in the email builder header.
