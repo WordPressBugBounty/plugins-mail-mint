@@ -104,11 +104,12 @@ class ContactGroupPivotModel {
 	 * @param int   $offset offset per batch.
 	 * @param int   $per_batch per batch count.
 	 * @param bool  $count_only count only.
+	 * @param array $exclude_group_ids Lists/tags whose contacts are left out.
 	 *
 	 * @return array
 	 * @since 1.0.0
 	 */
-	public static function get_contacts_to_group( $ids, $offset = 0, $per_batch = 0, $count_only = false ) {
+	public static function get_contacts_to_group( $ids, $offset = 0, $per_batch = 0, $count_only = false, $exclude_group_ids = array() ) {
 		if ( empty( $ids ) ) {
 			return array();
 		}
@@ -139,7 +140,7 @@ class ContactGroupPivotModel {
 			// $select_fields is one of two fixed literals above, and the table names derive from
 			// $wpdb->prefix plus fixed schema constants (not user input), so they are embedded as
 			// backtick-quoted identifiers. Only the bound group ids and status vary.
-			$sql          = "SELECT {$select_fields} FROM `{$pivot_table}` AS cgp JOIN `{$contact_table}` AS c ON cgp.contact_id = c.id AND c.status = %s WHERE cgp.group_id IN( {$id_placeholders} ) ORDER BY cgp.contact_id";
+			$sql          = "SELECT {$select_fields} FROM `{$pivot_table}` AS cgp JOIN `{$contact_table}` AS c ON cgp.contact_id = c.id AND c.status = %s WHERE cgp.group_id IN( {$id_placeholders} )" . self::not_in_groups_sql( 'cgp.contact_id', $exclude_group_ids ) . ' ORDER BY cgp.contact_id';
 			$select_query = $wpdb->prepare( $sql, array_merge( array( 'subscribed' ), $ids ) ); //phpcs:ignore
 			if ( $per_batch ) {
 				$select_query = $select_query . $wpdb->prepare( ' LIMIT %d, %d', (int) $offset, (int) $per_batch );
@@ -148,6 +149,31 @@ class ContactGroupPivotModel {
 		} catch ( \Exception $e ) {
 			return array();
 		}
+	}
+
+
+	/**
+	 * SQL that keeps a contact id column out of the given lists/tags, or '' when there are none.
+	 *
+	 * Recipient queries exclude in SQL so that every page they return is a full page of
+	 * eligible contacts: filtering a page afterwards can empty it, and an empty page reads
+	 * as the end of the list.
+	 *
+	 * @param string $column    Contact id column, a fixed literal from the caller (e.g. 'c1.id').
+	 * @param array  $group_ids List/tag ids to exclude.
+	 *
+	 * @return string
+	 * @since 1.32.4
+	 */
+	public static function not_in_groups_sql( $column, $group_ids ) {
+		global $wpdb;
+		$group_ids = array_map( 'intval', array_filter( (array) $group_ids, 'is_numeric' ) );
+		if ( empty( $group_ids ) ) {
+			return '';
+		}
+		$pivot_table = $wpdb->prefix . ContactGroupPivotSchema::$table_name;
+
+		return " AND {$column} NOT IN ( SELECT contact_id FROM `{$pivot_table}` WHERE group_id IN ( " . implode( ', ', $group_ids ) . ' ) )';
 	}
 
 

@@ -33,7 +33,24 @@ class ConversationStore {
         update_option( '_mrm_ai_tables_ready', 'yes', false );
     }
 
+    /**
+     * The shared ai-core store once this plugin's conversations moved there
+     * (ConversationMigration), else null.
+     *
+     * @return \GetWPF\AICore\Agent\SharedStore|null
+     */
+    private static function shared() {
+        if ( ! class_exists( '\\GetWPF\\AICore\\Agent\\SharedStore' ) || ! \GetWPF\AICore\Agent\SharedStore::ready( 'mail-mint' ) ) {
+            return null;
+        }
+        return new \GetWPF\AICore\Agent\SharedStore( 'mail-mint' );
+    }
+
     public static function createConversation( int $user_id, string $provider, string $context_type, int $context_id, string $title ): int {
+        $shared = self::shared();
+        if ( $shared ) {
+            return $shared->createConversation( $user_id, $provider, $context_type, $context_id, $title );
+        }
         self::ensureTables();
         global $wpdb;
         $wpdb->insert(
@@ -53,6 +70,10 @@ class ConversationStore {
     }
 
     public static function getConversation( int $conversation_id ): ?array {
+        $shared = self::shared();
+        if ( $shared ) {
+            return $shared->getConversation( $conversation_id );
+        }
         global $wpdb;
         $table = $wpdb->prefix . AIConversationSchema::$table_name;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -65,6 +86,10 @@ class ConversationStore {
     }
 
     public static function listConversations( int $user_id, string $context_type = '', int $context_id = 0, int $limit = 50, int $offset = 0 ): array {
+        $shared = self::shared();
+        if ( $shared ) {
+            return $shared->listConversations( $user_id, $context_type, $context_id, $limit, $offset );
+        }
         self::ensureTables();
         global $wpdb;
         $table = $wpdb->prefix . AIConversationSchema::$table_name;
@@ -94,6 +119,11 @@ class ConversationStore {
     }
 
     public static function updateConversation( int $conversation_id, array $fields ): void {
+        $shared = self::shared();
+        if ( $shared ) {
+            $shared->updateConversation( $conversation_id, $fields );
+            return;
+        }
         global $wpdb;
         if ( array_key_exists( 'pending', $fields ) && null !== $fields['pending'] ) {
             $fields['pending'] = wp_json_encode( $fields['pending'] );
@@ -106,12 +136,21 @@ class ConversationStore {
      * Delete a conversation and its messages (no FK cascade defined).
      */
     public static function deleteConversation( int $conversation_id ): void {
+        $shared = self::shared();
+        if ( $shared ) {
+            $shared->deleteConversation( $conversation_id );
+            return;
+        }
         global $wpdb;
         $wpdb->delete( $wpdb->prefix . AIMessageSchema::$table_name, [ 'conversation_id' => $conversation_id ] );
         $wpdb->delete( $wpdb->prefix . AIConversationSchema::$table_name, [ 'id' => $conversation_id ] );
     }
 
     public static function appendMessage( int $conversation_id, string $role, array $content, array $meta = [] ): int {
+        $shared = self::shared();
+        if ( $shared ) {
+            return $shared->appendMessage( $conversation_id, $role, $content, $meta );
+        }
         global $wpdb;
         $wpdb->insert(
             $wpdb->prefix . AIMessageSchema::$table_name,
@@ -131,6 +170,10 @@ class ConversationStore {
      * provider adapters decode lazily.
      */
     public static function getMessages( int $conversation_id ): array {
+        $shared = self::shared();
+        if ( $shared ) {
+            return $shared->getMessages( $conversation_id );
+        }
         global $wpdb;
         $table = $wpdb->prefix . AIMessageSchema::$table_name;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared

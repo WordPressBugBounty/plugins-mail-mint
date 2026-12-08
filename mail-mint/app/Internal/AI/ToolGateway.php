@@ -15,13 +15,9 @@ namespace Mint\MRM\Internal\AI;
 
 defined( 'ABSPATH' ) || exit;
 
-class ToolGateway {
+use GetWPF\AICore\Agent\ToolGateway as CoreGateway;
 
-    /**
-     * Cap on a single tool result fed back to the model — protects the
-     * context window from a 200-row list-contacts response.
-     */
-    private const RESULT_CHAR_LIMIT = 12000;
+class ToolGateway {
 
     /**
      * Tools the loop never auto-executes; the user must approve in the UI.
@@ -36,81 +32,47 @@ class ToolGateway {
     ];
 
     /**
-     * Normalized tool definitions the current user may call.
+     * Normalized tool definitions the current user may call (ai-core gateway).
      *
-     * @return array [ {name, description, input_schema, destructive} ]
+     * @return array [ {name, label, description, input_schema, destructive, annotations} ]
      */
     public static function toolDefinitions(): array {
-        $definitions = [];
-        foreach ( self::abilities() as $ability ) {
-            if ( true !== $ability->check_permissions( [] ) ) {
-                continue;
-            }
-            $schema = $ability->get_input_schema();
-            $definitions[] = [
-                'name'         => $ability->get_name(),
-                'description'  => $ability->get_description(),
-                'input_schema' => ! empty( $schema ) ? self::normalizeSchema( $schema ) : [ 'type' => 'object', 'properties' => new \stdClass() ],
-                'destructive'  => self::isDestructive( $ability ),
-            ];
+        if ( ! class_exists( CoreGateway::class ) ) {
+            return [];
         }
-        return $definitions;
+        return CoreGateway::definitions( CopilotHost::instance() );
+    }
+
+    /**
+     * Tools that always need approval, whatever the policy or a grant says.
+     *
+     * @return string[]
+     */
+    public static function alwaysConfirmTools(): array {
+        return self::ALWAYS_CONFIRM;
     }
 
     /**
      * Whether a tool requires explicit user confirmation before execution.
      */
     public static function requiresConfirmation( string $tool_name ): bool {
-        if ( in_array( $tool_name, self::ALWAYS_CONFIRM, true ) ) {
+        if ( ! class_exists( CoreGateway::class ) ) {
             return true;
         }
-        $ability = function_exists( 'wp_get_ability' ) ? wp_get_ability( $tool_name ) : null;
-        return $ability ? self::isDestructive( $ability ) : true;
+        return CoreGateway::requiresConfirmation( CopilotHost::instance(), $tool_name );
     }
 
     /**
-     * Execute a tool as the current user. Returns a STRING result payload
-     * (JSON) ready to feed back to the model, plus an error flag.
+     * Execute a tool as the current user, as the copilot client of the tool
+     * policy. Returns a JSON string payload for the model plus an error flag.
      *
      * @return array{content:string,is_error:bool}
      */
     public static function executeTool( string $tool_name, array $arguments ): array {
-        if ( ! function_exists( 'wp_get_ability' ) ) {
-            return [ 'content' => 'Abilities API unavailable on this site.', 'is_error' => true ];
+        if ( ! class_exists( CoreGateway::class ) ) {
+            return [ 'content' => 'The AI module is not loaded.', 'is_error' => true ];
         }
-
-        $ability = wp_get_ability( $tool_name );
-        if ( ! $ability || ! str_starts_with( $tool_name, 'mail-mint/' ) ) {
-            do_action( 'mailmint_ai_tool_failed', $tool_name, 'unknown_tool' );
-            return [ 'content' => sprintf( 'Unknown tool "%s".', $tool_name ), 'is_error' => true ];
-        }
-
-        $result = $ability->execute( $arguments );
-
-        if ( is_wp_error( $result ) ) {
-            do_action( 'mailmint_ai_tool_failed', $tool_name, $result->get_error_code() );
-
-            return [
-                'content'  => wp_json_encode( [
-                    'error'   => $result->get_error_code(),
-                    'message' => $result->get_error_message(),
-                ] ),
-                'is_error' => true,
-            ];
-        }
-
-        $encoded = wp_json_encode( $result );
-        if ( false === $encoded ) {
-            $encoded = '"<unencodable result>"';
-        }
-        if ( strlen( $encoded ) > self::RESULT_CHAR_LIMIT ) {
-            $encoded = substr( $encoded, 0, self::RESULT_CHAR_LIMIT )
-                . '"...[truncated — narrow the query with filters or smaller per_page]"';
-        }
-
-        do_action( 'mailmint_ai_tool_executed', $tool_name, $arguments, $result );
-
-        return [ 'content' => $encoded, 'is_error' => false ];
+        return CoreGateway::execute( CopilotHost::instance(), $tool_name, $arguments );
     }
 
     /**
@@ -557,62 +519,5 @@ class ToolGateway {
      */
     private static function refLabel( int $id ): string {
         return $id > 0 ? sprintf( '#%d', $id ) : __( 'the selected record', 'mrm' );
-    }
-
-    /**
-     * @return \WP_Ability[]
-     */
-    private static function abilities(): array {
-        if ( ! function_exists( 'wp_get_abilities' ) ) {
-            return [];
-        }
-        return array_filter(
-            wp_get_abilities(),
-            static function ( $ability ) {
-                return str_starts_with( $ability->get_name(), 'mail-mint/' );
-            }
-        );
-    }
-
-    private static function isDestructive( $ability ): bool {
-        $annotations = $ability->get_meta_item( 'annotations', [] );
-        return is_array( $annotations ) && ! empty( $annotations['destructive'] );
-    }
-
-    /**
-     * Coerce a JSON Schema so it serializes the way strict validators (OpenAI's
-     * function schema) require: an empty `properties` map must encode as a JSON
-     * object `{}`, but PHP's empty array `[]` encodes as an array. Convert any
-     * empty `properties` to stdClass, recursively, so tools that declare no
-     * input parameters (and Pro-registered tools we don't control) don't get
-     * rejected with "[] is not of type 'object'".
-     *
-     * @param mixed $schema Schema node.
-     * @return mixed Normalized schema node.
-     */
-    private static function normalizeSchema( $schema ) {
-        if ( ! is_array( $schema ) ) {
-            return $schema;
-        }
-        foreach ( $schema as $key => $value ) {
-            if ( 'properties' === $key && is_array( $value ) ) {
-                if ( empty( $value ) ) {
-                    $schema[ $key ] = new \stdClass();
-                    continue;
-                }
-                foreach ( $value as $prop_key => $prop_schema ) {
-                    $value[ $prop_key ] = self::normalizeSchema( $prop_schema );
-                }
-                $schema[ $key ] = $value;
-                continue;
-            }
-            if ( is_array( $value ) ) {
-                $schema[ $key ] = self::normalizeSchema( $value );
-            }
-        }
-        if ( isset( $schema['type'] ) && 'array' === $schema['type'] && ! isset( $schema['items'] ) ) {
-            $schema['items'] = [ 'type' => 'string' ];
-        }
-        return $schema;
     }
 }

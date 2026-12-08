@@ -3,7 +3,7 @@
         'name' => 'coderex/code-rex-crm',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => 'a84183273861701d5221072463364106fb3ba9d7',
+        'reference' => 'cfc6dd012dda076bd268c85d203eb18ce8ead2ea',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -22,7 +22,7 @@
         'coderex/code-rex-crm' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => 'a84183273861701d5221072463364106fb3ba9d7',
+            'reference' => 'cfc6dd012dda076bd268c85d203eb18ce8ead2ea',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
@@ -35,6 +35,17 @@
             'type' => 'composer-plugin',
             'install_path' => __DIR__ . '/../cweagans/composer-patches',
             'aliases' => array(),
+            'dev_requirement' => false,
+        ),
+        'getwpf/ai-core' => array(
+            'pretty_version' => 'dev-main',
+            'version' => 'dev-main',
+            'reference' => 'b20d0ed22551f29f5a2a676fd2820e283526b2e5',
+            'type' => 'library',
+            'install_path' => __DIR__ . '/../getwpf/ai-core',
+            'aliases' => array(
+                0 => '9999999-dev',
+            ),
             'dev_requirement' => false,
         ),
         'linno/telemetry' => array(

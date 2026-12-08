@@ -243,7 +243,8 @@ class AutomationTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function listAutomations( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listAutomations( array $params ) {
         $paging  = MCPHelper::paginationFromInput( $params );
         $search  = sanitize_text_field( $params['search'] ?? '' );
         $sort_by = sanitize_key( $params['sort_by'] ?? 'id' );
@@ -266,7 +267,8 @@ class AutomationTools {
         ];
     }
 
-    public static function getAutomation( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getAutomation( array $params ) {
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
         if ( ! $automation_id ) {
             return MCPHelper::error( 'missing_param', 'automation_id is required.' );
@@ -293,7 +295,8 @@ class AutomationTools {
         return $formatted;
     }
 
-    public static function listAutomationContacts( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listAutomationContacts( array $params ) {
         global $wpdb;
 
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
@@ -350,7 +353,8 @@ class AutomationTools {
         ];
     }
 
-    public static function updateAutomationContactStatus( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function updateAutomationContactStatus( array $params ) {
         global $wpdb;
 
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
@@ -512,8 +516,9 @@ class AutomationTools {
      * builder — including all three abandoned-cart triggers. Reading them made
      * the assistant tell users that triggers they could see on screen did not
      * exist. The catalogue cannot drift: a test fails when it does.
+     * @return array|\WP_Error
      */
-    public static function getAutomationCapabilities( array $params ): array|\WP_Error {
+    public static function getAutomationCapabilities( array $params ) {
         $include_unavailable = ! isset( $params['include_unavailable'] ) || (bool) $params['include_unavailable'];
 
         $available   = [];
@@ -641,8 +646,9 @@ class AutomationTools {
      * concluding from an incomplete list that no trigger existed and telling
      * the user so. Giving it one call that searches everything, available or
      * not, removes the guess.
+     * @return array|\WP_Error
      */
-    public static function findAutomationTrigger( array $params ): array|\WP_Error {
+    public static function findAutomationTrigger( array $params ) {
         $query = trim( (string) ( $params['query'] ?? '' ) );
         if ( '' === $query ) {
             return MCPHelper::error( 'missing_param', 'query is required.' );
@@ -874,7 +880,8 @@ class AutomationTools {
         return $score;
     }
 
-    public static function upsertAutomation( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function upsertAutomation( array $params ) {
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
         $name          = sanitize_text_field( $params['name'] ?? '' );
         $trigger       = is_array( $params['trigger'] ?? null ) ? $params['trigger'] : [];
@@ -1180,7 +1187,7 @@ class AutomationTools {
      * @param array  $ref_map       Map of step "ref" → generated step_id, for email-engagement rules.
      * @return array|\WP_Error The logical step payload, or an error.
      */
-    private static function buildConditionStep( array $step, string $step_id, string $merge_id, int $parent_index, array $valid_actions, array &$missing, array $ref_map, string $trigger_key, int &$email_seen, int $email_total, array &$composed_notes ): array|\WP_Error {
+    private static function buildConditionStep( array $step, string $step_id, string $merge_id, int $parent_index, array $valid_actions, array &$missing, array $ref_map, string $trigger_key, int &$email_seen, int $email_total, array &$composed_notes ) {
         // Rules may arrive as a bare `condition` array or nested under `settings.rules.condition`.
         $rules = $step['condition'] ?? ( $step['settings']['rules']['condition'] ?? null );
         if ( ! is_array( $rules ) || empty( $rules ) ) {
@@ -1291,7 +1298,8 @@ class AutomationTools {
         return $rules;
     }
 
-    public static function setAutomationStatus( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function setAutomationStatus( array $params ) {
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
         $status        = sanitize_text_field( $params['status'] ?? '' );
 
@@ -1374,8 +1382,9 @@ class AutomationTools {
      * upsert-automation replaces the whole step list, so it is the wrong tool
      * for "make the second email friendlier". This edits a single step in
      * place, writing both representations the builder and the mailer need.
+     * @return array|\WP_Error
      */
-    public static function composeAutomationEmail( array $params ): array|\WP_Error {
+    public static function composeAutomationEmail( array $params ) {
         $automation_id = (int) ( $params['automation_id'] ?? 0 );
         $step_id       = sanitize_text_field( (string) ( $params['step_id'] ?? '' ) );
         $subject       = sanitize_text_field( (string) ( $params['subject'] ?? '' ) );

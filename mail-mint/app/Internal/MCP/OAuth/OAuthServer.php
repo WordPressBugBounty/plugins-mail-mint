@@ -75,12 +75,65 @@ class OAuthServer {
 		add_filter( 'rest_pre_dispatch', array( __CLASS__, 'restrict_bearer_to_mcp' ), 0, 3 );
 		add_filter( 'rest_post_dispatch', array( __CLASS__, 'add_challenge_header' ), 10, 3 );
 		add_filter( 'rest_exposed_cors_headers', array( __CLASS__, 'expose_cors_headers' ) );
+
+		// ai-core MCP client registry: who is calling, and revoking grants from its screen.
+		add_filter( 'getwpf_ai/mcp_oauth_client', array( __CLASS__, 'ai_core_client' ) );
+		add_action( 'getwpf_ai/mcp_revoke_oauth', array( __CLASS__, 'ai_core_revoke' ), 10, 3 );
+		add_action( 'getwpf_ai/mcp_revoke_user_oauth', array( __CLASS__, 'ai_core_revoke_user' ) );
 		add_filter( 'do_parse_request', array( __CLASS__, 'maybe_serve_well_known' ), 1, 1 );
 		add_action( 'rest_api_init', array( OAuthRoutes::class, 'register_routes' ) );
 		add_action( 'init', array( OAuthAuthorize::class, 'maybe_handle' ), 1 );
 		add_action( 'login_form_' . OAuthAuthorize::ACTION, array( OAuthAuthorize::class, 'handle' ) );
 		add_action( 'admin_init', array( OAuthAuthorize::class, 'resume_pending' ), 1 );
 		add_action( 'template_redirect', array( OAuthAuthorize::class, 'resume_pending' ), 1 );
+	}
+
+	/**
+	 * `getwpf_ai/mcp_oauth_client`: the grant that authenticated this request.
+	 *
+	 * @param array|null $client Client found so far.
+	 * @return array|null
+	 */
+	public static function ai_core_client( $client ) {
+		if ( null !== $client || ! self::$bearer_user ) {
+			return $client;
+		}
+		$grant = OAuthTokens::last_validated();
+		if ( ! is_array( $grant ) || (int) $grant['user_id'] !== (int) self::$bearer_user ) {
+			return $client;
+		}
+		return array(
+			'plugin'  => 'mail-mint',
+			'grant'   => $grant['grant'],
+			'name'    => $grant['name'],
+			'user_id' => (int) $grant['user_id'],
+		);
+	}
+
+	/**
+	 * `getwpf_ai/mcp_revoke_oauth`: revoke one of this plugin's grants.
+	 *
+	 * @param string $plugin  Plugin id.
+	 * @param int    $user_id User.
+	 * @param string $grant   Grant id.
+	 * @return void
+	 */
+	public static function ai_core_revoke( $plugin, $user_id, $grant ) {
+		if ( 'mail-mint' === $plugin ) {
+			OAuthTokens::revoke_grant( (int) $user_id, (string) $grant );
+		}
+	}
+
+	/**
+	 * `getwpf_ai/mcp_revoke_user_oauth`: revoke every grant of a user.
+	 *
+	 * @param int $user_id User.
+	 * @return void
+	 */
+	public static function ai_core_revoke_user( $user_id ) {
+		foreach ( OAuthTokens::list_connections( (int) $user_id ) as $connection ) {
+			OAuthTokens::revoke_grant( (int) $user_id, $connection['id'] );
+		}
 	}
 
 	/**
@@ -136,7 +189,22 @@ class OAuthServer {
 	 * @return bool
 	 */
 	public static function resource_matches( $resource ) {
-		return untrailingslashit( (string) $resource ) === untrailingslashit( self::resource() );
+		$resource = untrailingslashit( (string) $resource );
+		if ( untrailingslashit( self::resource() ) === $resource ) {
+			return true;
+		}
+		$combined = self::combined_resource();
+		return '' !== $combined && untrailingslashit( $combined ) === $resource;
+	}
+
+	/**
+	 * URL of the combined ai-core endpoint (/getwpf/mcp), or '' when ai-core is not loaded.
+	 * Mail Mint owns the site-root issuer, so it also serves OAuth for that endpoint.
+	 *
+	 * @return string
+	 */
+	public static function combined_resource() {
+		return class_exists( '\\GetWPF\\AICore\\Mcp\\Server' ) ? \GetWPF\AICore\Mcp\Server::url() : '';
 	}
 
 	/**
@@ -188,11 +256,12 @@ class OAuthServer {
 	/**
 	 * Protected resource metadata (RFC 9728).
 	 *
+	 * @param string $resource Resource URL to describe ('' = this plugin's endpoint).
 	 * @return array
 	 */
-	public static function protected_resource_metadata() {
+	public static function protected_resource_metadata( $resource = '' ) {
 		return array(
-			'resource'                 => self::resource(),
+			'resource'                 => '' !== $resource && self::resource_matches( $resource ) ? untrailingslashit( $resource ) : self::resource(),
 			'authorization_servers'    => array( self::issuer() ),
 			'scopes_supported'         => array( self::SCOPE ),
 			'bearer_methods_supported' => array( 'header' ),
@@ -246,12 +315,22 @@ class OAuthServer {
 			(string) wp_parse_url( self::resource(), PHP_URL_PATH ),
 			true
 		);
+		$resource = '';
+		if ( null === $kind && '' !== self::combined_resource() ) {
+			$kind     = self::match_well_known(
+				rawurldecode( $path ),
+				(string) wp_parse_url( self::issuer(), PHP_URL_PATH ),
+				(string) wp_parse_url( self::combined_resource(), PHP_URL_PATH ),
+				false
+			);
+			$resource = 'resource' === $kind ? self::combined_resource() : '';
+		}
 		if ( null === $kind ) {
 			return $parse;
 		}
 
 		$document = 'resource' === $kind
-			? self::protected_resource_metadata()
+			? self::protected_resource_metadata( $resource )
 			: self::authorization_server_metadata();
 
 		self::send_cors_headers();
@@ -363,9 +442,14 @@ class OAuthServer {
 			return $response;
 		}
 
+		$metadata_url = self::protected_resource_metadata_url();
+		if ( self::is_combined_route( $request->get_route() ) ) {
+			$metadata_url = add_query_arg( 'resource', rawurlencode( self::combined_resource() ), $metadata_url );
+		}
+
 		$challenge = sprintf(
 			'Bearer realm="mail-mint", resource_metadata="%s", scope="%s"',
-			self::protected_resource_metadata_url(),
+			$metadata_url,
 			self::SCOPE
 		);
 		if ( '' !== self::get_bearer_token() ) {
@@ -406,7 +490,18 @@ class OAuthServer {
 	 * @return bool
 	 */
 	private static function is_mcp_route( $route ) {
-		return untrailingslashit( '/' . ltrim( (string) $route, '/' ) ) === self::mcp_route();
+		return untrailingslashit( '/' . ltrim( (string) $route, '/' ) ) === self::mcp_route() || self::is_combined_route( $route );
+	}
+
+	/**
+	 * Whether a REST route is the combined ai-core MCP endpoint.
+	 *
+	 * @param string $route Route.
+	 * @return bool
+	 */
+	private static function is_combined_route( $route ) {
+		return class_exists( '\\GetWPF\\AICore\\Mcp\\Server' )
+			&& untrailingslashit( '/' . ltrim( (string) $route, '/' ) ) === \GetWPF\AICore\Mcp\Server::route();
 	}
 
 	/**
@@ -439,8 +534,17 @@ class OAuthServer {
 
 		// Pretty permalinks: the path must be exactly the MCP endpoint. A suffix match would let
 		// PATH_INFO URLs such as /wp-admin/admin-ajax.php/wp-json/mrm/mcp through.
-		$rest = '/' . trim( rest_get_url_prefix(), '/' ) . self::mcp_route();
-		return in_array( $path, array( $home . $rest, $home . '/index.php' . $rest ), true );
+		$prefix = '/' . trim( rest_get_url_prefix(), '/' );
+		$routes = array( self::mcp_route() );
+		if ( class_exists( '\\GetWPF\\AICore\\Mcp\\Server' ) ) {
+			$routes[] = \GetWPF\AICore\Mcp\Server::route();
+		}
+		foreach ( $routes as $route ) {
+			if ( in_array( $path, array( $home . $prefix . $route, $home . '/index.php' . $prefix . $route ), true ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

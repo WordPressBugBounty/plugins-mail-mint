@@ -166,7 +166,8 @@ class FormTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function listForms( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listForms( array $params ) {
         $paging  = MCPHelper::paginationFromInput( $params );
         $search  = sanitize_text_field( $params['search'] ?? '' );
         $status  = sanitize_key( $params['status'] ?? 'all' );
@@ -190,7 +191,8 @@ class FormTools {
         ];
     }
 
-    public static function getForm( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getForm( array $params ) {
         $form_id = (int) ( $params['form_id'] ?? 0 );
         if ( ! $form_id ) {
             return MCPHelper::error( 'missing_param', 'form_id is required.' );
@@ -213,7 +215,8 @@ class FormTools {
         return $formatted;
     }
 
-    public static function listFormSubmissions( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listFormSubmissions( array $params ) {
         $form_id = (int) ( $params['form_id'] ?? 0 );
         if ( ! $form_id ) {
             return MCPHelper::error( 'missing_param', 'form_id is required.' );
@@ -270,7 +273,8 @@ class FormTools {
         ];
     }
 
-    public static function createForm( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function createForm( array $params ) {
         if ( ! PermissionManager::current_user_can( 'mint_manage_forms' )() ) {
             return MCPHelper::error( 'permission_denied', 'You do not have permission to create forms.' );
         }
@@ -335,7 +339,8 @@ class FormTools {
         return $result;
     }
 
-    public static function updateForm( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function updateForm( array $params ) {
         if ( ! PermissionManager::current_user_can( 'mint_manage_forms' )() ) {
             return MCPHelper::error( 'permission_denied', 'You do not have permission to update forms.' );
         }

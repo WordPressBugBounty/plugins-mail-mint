@@ -119,6 +119,62 @@
             "install-path": "../cweagans/composer-patches"
         },
         {
+            "name": "getwpf/ai-core",
+            "version": "dev-main",
+            "version_normalized": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "git@github.com:CODEREXLTD/ai-core.git",
+                "reference": "b20d0ed22551f29f5a2a676fd2820e283526b2e5"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/CODEREXLTD/ai-core/zipball/b20d0ed22551f29f5a2a676fd2820e283526b2e5",
+                "reference": "b20d0ed22551f29f5a2a676fd2820e283526b2e5",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.4"
+            },
+            "require-dev": {
+                "dealerdirect/phpcodesniffer-composer-installer": "^0.7.2",
+                "phpcompatibility/phpcompatibility-wp": "^2.1",
+                "phpunit/phpunit": "^9.6",
+                "squizlabs/php_codesniffer": "3.7.2",
+                "wp-coding-standards/wpcs": "^2.3"
+            },
+            "time": "2026-12-07T10:52:20+00:00",
+            "default-branch": true,
+            "type": "library",
+            "installation-source": "source",
+            "autoload": {
+                "files": [
+                    "bootstrap.php"
+                ]
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "GetWPF\\AICore\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "lint": [
+                    "find bootstrap.php version.php loader src -name '*.php' -print0 | xargs -0 -n1 php -l"
+                ],
+                "phpcs": [
+                    "phpcs"
+                ],
+                "test": [
+                    "phpunit"
+                ]
+            },
+            "license": [
+                "GPL-2.0-or-later"
+            ],
+            "description": "Shared AI layer (providers, settings, policy, agent loop, MCP) for Mail Mint and WPFunnels.",
+            "install-path": "../getwpf/ai-core"
+        },
+        {
             "name": "linno/telemetry",
             "version": "dev-mail-mint-deactivation",
             "version_normalized": "dev-mail-mint-deactivation",

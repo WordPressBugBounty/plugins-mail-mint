@@ -121,19 +121,23 @@ class SegmentTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function manageTag( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function manageTag( array $params ) {
         return self::manageGroup( 'tags', $params, 'tag_id' );
     }
 
-    public static function manageList( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function manageList( array $params ) {
         return self::manageGroup( 'lists', $params, 'list_id' );
     }
 
-    public static function listTags( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listTags( array $params ) {
         return self::listGroups( 'tags', $params );
     }
 
-    public static function listLists( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listLists( array $params ) {
         return self::listGroups( 'lists', $params );
     }
 
@@ -203,7 +207,8 @@ class SegmentTools {
         ];
     }
 
-    public static function resolveSegments( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function resolveSegments( array $params ) {
         $tag_names  = array_values( array_filter( array_map( 'sanitize_text_field', (array) ( $params['tag_names'] ?? [] ) ) ) );
         $list_names = array_values( array_filter( array_map( 'sanitize_text_field', (array) ( $params['list_names'] ?? [] ) ) ) );
 
@@ -278,7 +283,8 @@ class SegmentTools {
         'lists' => 'list',
     ];
 
-    private static function manageGroup( string $type, array $params, string $id_key ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    private static function manageGroup( string $type, array $params, string $id_key ) {
         $action      = $params['action'] ?? '';
         $id          = (int) ( $params[ $id_key ] ?? 0 );
         $hook_suffix = self::TYPE_HOOK_SUFFIX[ $type ] ?? rtrim( $type, 's' );

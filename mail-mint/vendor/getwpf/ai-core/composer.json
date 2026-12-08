@@ -1,0 +1,31 @@
+{
+  "name": "getwpf/ai-core",
+  "description": "Shared AI layer (providers, settings, policy, agent loop, MCP) for Mail Mint and WPFunnels.",
+  "type": "library",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=7.4"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^9.6",
+    "squizlabs/php_codesniffer": "3.7.2",
+    "wp-coding-standards/wpcs": "^2.3",
+    "phpcompatibility/phpcompatibility-wp": "^2.1",
+    "dealerdirect/phpcodesniffer-composer-installer": "^0.7.2"
+  },
+  "autoload": {
+    "files": [ "bootstrap.php" ]
+  },
+  "autoload-dev": {
+    "psr-4": { "GetWPF\\AICore\\Tests\\": "tests/" }
+  },
+  "config": {
+    "platform": { "php": "7.4.30" },
+    "allow-plugins": { "dealerdirect/phpcodesniffer-composer-installer": true }
+  },
+  "scripts": {
+    "lint": "find bootstrap.php version.php loader src -name '*.php' -print0 | xargs -0 -n1 php -l",
+    "phpcs": "phpcs",
+    "test": "phpunit"
+  }
+}

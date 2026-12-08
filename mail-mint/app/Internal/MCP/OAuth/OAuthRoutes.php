@@ -112,10 +112,12 @@ class OAuthRoutes {
 	/**
 	 * GET protected resource metadata.
 	 *
+	 * @param WP_REST_Request|null $request Request; ?resource= picks the combined endpoint.
 	 * @return WP_REST_Response
 	 */
-	public static function protected_resource() {
-		return self::public_json( OAuthServer::protected_resource_metadata() );
+	public static function protected_resource( $request = null ) {
+		$resource = $request instanceof WP_REST_Request ? (string) $request->get_param( 'resource' ) : '';
+		return self::public_json( OAuthServer::protected_resource_metadata( $resource ) );
 	}
 
 	/**

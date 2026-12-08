@@ -62,7 +62,7 @@ class ContactTools {
 
             'mail-mint/get-contact' => [
                 'label'       => __( 'Get Contact', 'mail-mint' ),
-                'description' => 'Get full contact profile by contact_id OR email. Includes notes, tags, lists, and optionally custom_fields.',
+                'description' => 'Get full contact profile by contact_id OR email. Includes notes, tags, lists, and optionally custom_fields. Purchase data is not included: when WooCommerce is active, call mail-mint/get-customer-stats with the same contact_id for order count, lifetime value, AOV and first/last order date, and mail-mint/list-orders for the orders themselves.',
                 'input_schema' => [
                     'type'       => 'object',
                     'properties' => [
@@ -221,7 +221,8 @@ class ContactTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function listContacts( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listContacts( array $params ) {
         global $wpdb;
 
         $paging         = MCPHelper::paginationFromInput( $params );
@@ -363,7 +364,8 @@ class ContactTools {
         return ( $must_exist ? 'EXISTS' : 'NOT EXISTS' ) . " ( {$inner} )";
     }
 
-    public static function getContact( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getContact( array $params ) {
         $contact_id = (int) ( $params['contact_id'] ?? 0 );
         $email      = sanitize_email( $params['email'] ?? '' );
 
@@ -400,7 +402,8 @@ class ContactTools {
         return MCPHelper::formatContactForMCP( $contact, $options );
     }
 
-    public static function upsertContact( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function upsertContact( array $params ) {
         $email = sanitize_email( $params['email'] ?? '' );
         if ( ! is_email( $email ) ) {
             return MCPHelper::error( 'invalid_email', 'A valid email address is required.' );
@@ -491,7 +494,8 @@ class ContactTools {
         return [ 'result' => 'created', 'contact_id' => $new_id ];
     }
 
-    public static function bulkUpsertContacts( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function bulkUpsertContacts( array $params ) {
         $contacts  = $params['contacts'] ?? [];
         $if_exists = $params['if_exists'] ?? 'merge';
 
@@ -527,7 +531,8 @@ class ContactTools {
         return array_merge( $summary, [ 'rows' => $rows ] );
     }
 
-    public static function deleteContact( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function deleteContact( array $params ) {
         $contact_id      = (int) ( $params['contact_id'] ?? 0 );
         $delete_activity = ! empty( $params['delete_activity'] );
 
@@ -566,7 +571,8 @@ class ContactTools {
         return [ 'result' => 'deleted', 'contact_id' => $contact_id ];
     }
 
-    public static function applySegmentsToContacts( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function applySegmentsToContacts( array $params ) {
         $validation = MCPHelper::validateUniversalFilter( $params );
         if ( is_wp_error( $validation ) ) {
             return $validation;
@@ -652,7 +658,8 @@ class ContactTools {
         ];
     }
 
-    public static function addContactNote( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function addContactNote( array $params ) {
         $contact_id  = (int) ( $params['contact_id'] ?? 0 );
         $description = wp_kses_post( $params['description'] ?? '' );
 
@@ -682,7 +689,8 @@ class ContactTools {
         return [ 'result' => 'created', 'note_id' => $note_id ];
     }
 
-    public static function deleteContactNote( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function deleteContactNote( array $params ) {
         $note_id = (int) ( $params['note_id'] ?? 0 );
         if ( ! $note_id ) {
             return MCPHelper::error( 'missing_param', 'note_id is required.' );

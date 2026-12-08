@@ -62,7 +62,8 @@ class CustomFieldTools {
         ];
     }
 
-    public static function manageCustomField( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function manageCustomField( array $params ) {
         $action   = sanitize_key( $params['action'] ?? '' );
         $field_id = (int) ( $params['field_id'] ?? 0 );
 

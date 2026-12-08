@@ -850,7 +850,7 @@ class SegmentFilterService {
 
 		$json_clauses = array();
 		foreach ( $values as $value ) {
-			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products, %s)", wp_json_encode( $value ) );
+			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products, %s)", wp_json_encode( absint( $value ) ) ); // Rollup stores ids as JSON numbers; values arrive as strings.
 		}
 
 		$where_clause = implode( ' OR ', $json_clauses );
@@ -864,7 +864,7 @@ class SegmentFilterService {
 
 		$json_clauses = array();
 		foreach ( $values as $value ) {
-			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products_tags, %s)", wp_json_encode( $value ) );
+			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products_tags, %s)", wp_json_encode( absint( $value ) ) ); // Rollup stores ids as JSON numbers; values arrive as strings.
 		}
 
 		$where_clause = implode( ' OR ', $json_clauses );
@@ -878,7 +878,7 @@ class SegmentFilterService {
 
 		$json_clauses = array();
 		foreach ( $values as $value ) {
-			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products_cats, %s)", wp_json_encode( $value ) );
+			$json_clauses[] = $wpdb->prepare( "{$operator}(t2.purchased_products_cats, %s)", wp_json_encode( absint( $value ) ) ); // Rollup stores ids as JSON numbers; values arrive as strings.
 		}
 
 		$where_clause = implode( ' OR ', $json_clauses );

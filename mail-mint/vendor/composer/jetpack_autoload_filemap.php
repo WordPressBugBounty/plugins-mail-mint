@@ -6,6 +6,10 @@ $vendorDir = dirname(__DIR__);
 $baseDir   = dirname($vendorDir);
 
 return array(
+	'983a7aa427fbde097cad55808de05ba5' => array(
+		'version' => 'dev-main',
+		'path'    => $vendorDir . '/getwpf/ai-core/bootstrap.php'
+	),
 	'aed659f3655c497c30e044c41fa917c6' => array(
 		'version' => 'dev-mail-mint-deactivation',
 		'path'    => $vendorDir . '/linno/telemetry/src/helpers.php'

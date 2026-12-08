@@ -1518,7 +1518,15 @@ class CampaignModel {
 			$segment_id = isset( $all_recipients['segments'][0]['id'] ) ? $all_recipients['segments'][0]['id'] : 0;
 
 			if (class_exists('MailMintPro\Mint\Internal\Admin\Segmentation\FilterSegmentContacts')) {
-				$segment_data = FilterSegmentContacts::get_segment($segment_id, 'id, email, status', $offset, $per_batch);
+				// Subscribed-only and exclusions go into the query, not a filter on the page it returns.
+				$segment      = ContactGroupModel::get( $segment_id );
+				$segment      = isset( $segment['data'] ) ? maybe_unserialize( $segment['data'] ) : array();
+				$where        = FilterSegmentContacts::get_filter_where_query( FilterSegmentContacts::get_prepared_data( isset( $segment['filters'] ) ? (array) $segment['filters'] : array() ) );
+				$segment_data = array();
+				if ( '' !== $where ) {
+					$where        = "( {$where} ) AND c1.status = 'subscribed'" . ContactGroupPivotModel::not_in_groups_sql( 'c1.id', $exclude_group_ids );
+					$segment_data = array( 'contacts' => FilterSegmentContacts::filter_contacts( $where, $offset, $per_batch, 'email', 'ASC', false, 'id, email, status' ) );
+				}
 
 				if (!empty($segment_data['contacts']['data'])) {
 					foreach ($segment_data['contacts']['data'] as $contact) {
@@ -1537,7 +1545,7 @@ class CampaignModel {
 			);
 
 			if ( !empty( $group_ids ) ) {
-				$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch );
+				$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch, false, $exclude_group_ids );
 				$recipients_ids = array_column( $recipients_ids, 'contact_id' );
 				if ( ! empty( $exclude_contact_ids ) ) {
 					$recipients_ids = array_values( array_filter( $recipients_ids, function( $cid ) use ( $exclude_contact_ids ) {

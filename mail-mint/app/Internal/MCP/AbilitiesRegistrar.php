@@ -22,6 +22,7 @@ use Mint\MRM\Internal\MCP\Tools\TemplateTools;
 use Mint\MRM\Internal\MCP\Tools\FormTools;
 use Mint\MRM\Internal\MCP\Tools\ReportTools;
 use Mint\MRM\Internal\MCP\Tools\CustomFieldTools;
+use Mint\MRM\Internal\MCP\Tools\OrderTools;
 
 class AbilitiesRegistrar {
 
@@ -52,7 +53,9 @@ class AbilitiesRegistrar {
 			TemplateTools::definitions(),
 			FormTools::definitions(),
 			ReportTools::definitions(),
-			CustomFieldTools::definitions()
+			Tools\InsightTools::definitions(),
+			CustomFieldTools::definitions(),
+			OrderTools::definitions()
 		);
 
 		return self::$definitions;
@@ -84,6 +87,19 @@ class AbilitiesRegistrar {
 				unset( $args['annotations'] );
 			}
 
+			// Risk tier read by the ai-core tool policy, which hides and
+			// refuses tools that are off for the current client.
+			$tier                        = ToolTiers::of( $name );
+			$args['meta']['getwpf_tier'] = $tier;
+			if ( class_exists( '\\GetWPF\\AICore\\Policy\\Gate' ) ) {
+				$args['permission_callback'] = \GetWPF\AICore\Policy\Gate::permission(
+					$name,
+					$args['permission_callback'] ?? null,
+					$tier,
+					array( MCPInit::class, 'allowsOffTool' )
+				);
+			}
+
 			$args['execute_callback'] = self::wrapExecuteCallback(
 				$args['execute_callback'],
 				$name,
@@ -99,9 +115,10 @@ class AbilitiesRegistrar {
 	 *   1. Server-side hard stop — a destructive tool refuses to act unless the
 	 *      caller passes confirm:true, returning a confirmation-required preview
 	 *      instead. The in-plugin copilot injects confirm:true only AFTER the
-	 *      user approves (see AgentLoop::confirm); an external MCP client must
-	 *      send it deliberately. So the hard stop holds for EVERY client, not
-	 *      just the copilot.
+	 *      user approves (see AgentLoop::confirm). An external MCP client
+	 *      could send confirm:true by itself, which is no human approval, so
+	 *      over MCP a destructive tool is refused outright unless the admin
+	 *      allows it (MCPInit::allowsDestructiveTools()).
 	 *   2. Exception → structured WP_Error.
 	 *
 	 * @param callable $cb            The tool's execute callback.
@@ -111,6 +128,18 @@ class AbilitiesRegistrar {
 	 */
 	public static function wrapExecuteCallback( callable $cb, string $tool_name, bool $is_destructive = false ): callable {
 		return function ( array $params ) use ( $cb, $tool_name, $is_destructive ) {
+			// A call a site admin approved in the ai-core queue is a human approval.
+			$approved = class_exists( '\\GetWPF\\AICore\\Mcp\\Approvals' ) && \GetWPF\AICore\Mcp\Approvals::isRunning( $tool_name );
+			if ( $is_destructive && MCPInit::isMcpRequest() && ! MCPInit::allowsDestructiveTools() && ! $approved ) {
+				return new \WP_Error(
+					'policy_off',
+					sprintf(
+						'Tool "%s" changes or deletes data and is disabled for external AI agents. A site admin can allow it in Mail Mint > Settings > MCP > "Allow destructive tools".',
+						$tool_name
+					),
+					array( 'status' => 403 )
+				);
+			}
 			if ( $is_destructive && empty( $params['confirm'] ) ) {
 				return array(
 					'confirmation_required' => true,
@@ -124,7 +153,22 @@ class AbilitiesRegistrar {
 			unset( $params['confirm'] );
 
 			try {
-				return call_user_func( $cb, $params );
+				// A write never stores the "[hidden]" placeholder the model may copy
+				// from a masked result.
+				if ( class_exists( '\\GetWPF\\AICore\\Privacy\\Privacy' ) ) {
+					$params = \GetWPF\AICore\Privacy\Privacy::stripHidden( $params );
+				}
+				$result = call_user_func( $cb, $params );
+				// Secrets never leave the site, to the copilot or to external agents.
+				if ( ! class_exists( '\\GetWPF\\AICore\\Security\\Redactor' ) ) {
+					return $result;
+				}
+				if ( is_wp_error( $result ) ) {
+					return \GetWPF\AICore\Security\Redactor::error( $result );
+				}
+				$result = \GetWPF\AICore\Security\Redactor::redact( $result );
+				// Contact details are masked at the site's AI privacy level.
+				return class_exists( '\\GetWPF\\AICore\\Privacy\\Privacy' ) ? \GetWPF\AICore\Privacy\Privacy::apply( $result ) : $result;
 			} catch ( \Throwable $e ) {
 				do_action( 'mail_mint/mcp_tool_exception', $e, $tool_name, $params );
 				return new \WP_Error(

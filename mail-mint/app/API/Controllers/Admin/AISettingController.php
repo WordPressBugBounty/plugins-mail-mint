@@ -52,6 +52,13 @@ class AISettingController extends SettingBaseController {
 
         // ---- Master enable / disable -------------------------------------
         if ( isset( $params['set_enabled'] ) ) {
+            // Without the shared AI module the switch can't be stored; say so
+            // instead of answering "saved" and losing it on the next reload.
+            if ( ! AISettings::coreReady() ) {
+                return $this->get_error_response(
+                    __( 'The AI module is missing from this Mail Mint install, so the assistant can\'t be turned on. Reinstall Mail Mint and try again.', 'mrm' )
+                );
+            }
             AISettings::setEnabled( 'yes' === $params['set_enabled'] || true === $params['set_enabled'] );
             return $this->get_success_response_data(
                 AISettings::publicState() + [

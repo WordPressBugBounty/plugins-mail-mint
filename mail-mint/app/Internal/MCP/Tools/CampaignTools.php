@@ -224,7 +224,8 @@ class CampaignTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function listCampaigns( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listCampaigns( array $params ) {
         $paging  = MCPHelper::paginationFromInput( $params );
         $search  = sanitize_text_field( $params['search'] ?? '' );
         $sort_by = sanitize_key( $params['sort_by'] ?? 'id' );
@@ -264,7 +265,8 @@ class CampaignTools {
         ];
     }
 
-    public static function getCampaign( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getCampaign( array $params ) {
         $campaign_id = (int) ( $params['campaign_id'] ?? 0 );
         if ( ! $campaign_id ) {
             return MCPHelper::error( 'missing_param', 'campaign_id is required.' );
@@ -290,7 +292,8 @@ class CampaignTools {
         return $formatted;
     }
 
-    public static function getCampaignAnalytics( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getCampaignAnalytics( array $params ) {
         $campaign_id = (int) ( $params['campaign_id'] ?? 0 );
         if ( ! $campaign_id ) {
             return MCPHelper::error( 'missing_param', 'campaign_id is required.' );
@@ -331,7 +334,8 @@ class CampaignTools {
         return $result;
     }
 
-    public static function composeCampaignEmail( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function composeCampaignEmail( array $params ) {
         $campaign_id = (int) ( $params['campaign_id'] ?? 0 );
         $email_index = max( 0, (int) ( $params['email_index'] ?? 0 ) );
         $subject     = sanitize_text_field( $params['subject'] ?? '' );
@@ -455,7 +459,8 @@ class CampaignTools {
         return $result;
     }
 
-    public static function upsertCampaign( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function upsertCampaign( array $params ) {
         $campaign_id = (int) ( $params['campaign_id'] ?? 0 );
         $title       = sanitize_text_field( $params['title'] ?? '' );
 
@@ -680,7 +685,8 @@ class CampaignTools {
         return $map;
     }
 
-    public static function changeCampaignStatus( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function changeCampaignStatus( array $params ) {
         $campaign_id = (int) ( $params['campaign_id'] ?? 0 );
         $action      = $params['action'] ?? '';
 

@@ -35,6 +35,22 @@ class OAuthTokens {
 	const LAST_USED_EVERY = 60;
 	const TOKEN_PATTERN   = '/^(mma|mmr)_(\d+)_([a-f0-9]{16})_([a-f0-9]{48})$/';
 
+
+	/**
+	 * Grant behind the access token validated in this request: { grant, name, user_id }.
+	 *
+	 * @var array|null
+	 */
+	private static $validated = null;
+
+	/**
+	 * Grant behind the access token validated in this request, if any.
+	 *
+	 * @return array|null
+	 */
+	public static function last_validated() {
+		return self::$validated;
+	}
 	/**
 	 * Access token lifetime in seconds.
 	 *
@@ -192,6 +208,12 @@ class OAuthTokens {
 			$used[ $grant_id ] = time();
 			update_user_meta( $user_id, self::USED_META_KEY, array_intersect_key( $used, $grants ) );
 		}
+
+		self::$validated = array(
+			'grant'   => (string) $grant_id,
+			'name'    => isset( $grant['client_name'] ) ? (string) $grant['client_name'] : '',
+			'user_id' => (int) $user_id,
+		);
 
 		return $user_id;
 	}

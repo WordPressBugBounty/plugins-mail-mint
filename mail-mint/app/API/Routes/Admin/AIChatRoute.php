@@ -22,7 +22,18 @@ class AIChatRoute {
 
     public function register_routes(): void {
         $controller = AIChatController::get_instance();
-        $permission = PermissionManager::current_user_can( 'mint_view_dashboard' );
+        $base       = PermissionManager::current_user_can( 'mint_view_dashboard' );
+        $permission = static function ( $request ) use ( $base ) {
+            $allowed = is_callable( $base ) ? call_user_func( $base, $request ) : $base;
+            if ( true !== $allowed ) {
+                return $allowed;
+            }
+            // The user also needs assistant access (getwpf_ai_use, AI Access screen).
+            if ( class_exists( '\\GetWPF\\AICore\\Security\\Access' ) && ! \GetWPF\AICore\Security\Access::canUse() ) {
+                return \GetWPF\AICore\Security\Access::denied();
+            }
+            return true;
+        };
 
         register_rest_route(
             $this->namespace,

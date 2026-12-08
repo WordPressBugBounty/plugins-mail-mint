@@ -273,6 +273,8 @@ class CampaignController extends AdminBaseController {
 		}
 
 		$this->repository()->update( $campaign_id, $params );
+		// A person saved it in the editor: no longer "AI-created".
+		\Mint\MRM\Internal\AI\AiCreatedCampaigns::clear( (int) $campaign_id );
 		$this->campaign_data = $this->repository()->find( $campaign_id );
 
 		if ( ! $this->campaign_data ) {
@@ -844,9 +846,13 @@ class CampaignController extends AdminBaseController {
 			$id_groups = $this->categorize_campaign_ids( $campaigns['campaigns'] );
 			$stats     = $this->batch_load_campaign_stats( $wpdb, $id_groups );
 
+			$ai_created = array_flip( \Mint\MRM\Internal\AI\AiCreatedCampaigns::markedAmong( array_column( $campaigns['campaigns'], 'id' ) ) );
+
 			$campaigns['campaigns'] = array_map(
-				function( $campaign ) use ( $stats ) {
-					return $this->enrich_campaign_with_stats( $campaign, $stats );
+				function( $campaign ) use ( $stats, $ai_created ) {
+					$campaign               = $this->enrich_campaign_with_stats( $campaign, $stats );
+					$campaign['ai_created'] = isset( $ai_created[ (int) ( $campaign['id'] ?? 0 ) ] );
+					return $campaign;
 				},
 				$campaigns['campaigns']
 			);

@@ -86,7 +86,8 @@ class EmailTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function sendTestEmail( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function sendTestEmail( array $params ) {
         $to      = array_filter( array_map( 'sanitize_email', (array) ( $params['to'] ?? [] ) ) );
         $subject = sanitize_text_field( $params['subject'] ?? '' );
         $body    = wp_kses_post( $params['body'] ?? '' );
@@ -133,7 +134,8 @@ class EmailTools {
         ];
     }
 
-    public static function sendEmailToContact( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function sendEmailToContact( array $params ) {
         $contact_id        = (int) ( $params['contact_id'] ?? 0 );
         $email_param       = sanitize_email( $params['email'] ?? '' );
         $campaign_email_id = (int) ( $params['campaign_email_id'] ?? 0 );

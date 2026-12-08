@@ -972,7 +972,7 @@ class Hooks {
 				'email'  => $email_address,
 				'type'   => 'sale',
 				'status' => 'complete',
-				'number' => -1,
+				'number' => 0, // EDD 3: 0 = no limit; -1 is absint()'d to 1.
 			)
 		);
 
@@ -1306,6 +1306,47 @@ add_action( 'init', function () {
 	}
 	( new \Mint\MRM\Internal\MCP\MCPInit() )->init();
 }, 5 );
+
+// Register Mail Mint as a consumer of the shared AI layer (getwpf/ai-core).
+add_filter(
+	'getwpf_ai/plugins',
+	static function ( $plugins ) {
+		$plugins['mail-mint'] = 'Mail Mint';
+		return $plugins;
+	}
+);
+
+// The copilot runs on ai-core's shared agent loop (getwpf/v1/ai/conversations).
+add_filter( 'getwpf_ai/hosts', array( \Mint\MRM\Internal\AI\CopilotHost::class, 'register' ) );
+\Mint\MRM\Internal\AI\AiCreatedCampaigns::register();
+add_action( 'getwpf_ai/register_toolsets', array( \Mint\MRM\Internal\AI\Toolsets::class, 'register' ) );
+\Mint\MRM\Internal\AI\PeopleBridge::register();
+
+// AI conversation tables, for ai-core's privacy exporter/eraser and retention.
+add_filter(
+	'getwpf_ai/conversation_stores',
+	static function ( $stores ) {
+		$stores['mail-mint'] = array(
+			'label'         => 'Mail Mint',
+			'conversations' => \Mint\MRM\DataBase\Tables\AIConversationSchema::$table_name,
+			'messages'      => \Mint\MRM\DataBase\Tables\AIMessageSchema::$table_name,
+		);
+		return $stores;
+	}
+);
+
+// Risk tier of each AI tool, used by the ai-core tool policy.
+add_filter( 'getwpf_ai/tool_tiers', array( \Mint\MRM\Internal\MCP\ToolTiers::class, 'addTiers' ) );
+add_filter( 'getwpf_ai/tainting_tools', array( \Mint\MRM\Internal\MCP\ToolTiers::class, 'addTainting' ) );
+
+// WooCommerce purchase history for the AI contact summary. The filter had no
+// handler, so summaries always said the contact had bought nothing.
+add_filter(
+	'mint_mail/ai/contact_summary_commerce',
+	array( \Mint\MRM\Internal\MCP\Tools\OrderTools::class, 'contactSummaryCommerce' ),
+	10,
+	3
+);
 
 // One-click OAuth connect for MCP clients. Booted at plugin load, not on init, because the
 // Bearer token filter runs on determine_current_user, which WordPress fires before init.

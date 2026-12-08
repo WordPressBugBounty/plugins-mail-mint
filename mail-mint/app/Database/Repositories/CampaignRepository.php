@@ -965,6 +965,8 @@ class CampaignRepository extends AbstractRepository {
 					$where_clause   = $filter_service->buildWhereClause( $segment['filters'] );
 
 					if ( $where_clause ) {
+						// Subscribed-only and exclusions go into the query, not a filter on the page it returns.
+						$where_clause = "( {$where_clause} ) AND c1.status = 'subscribed'" . ContactGroupPivotModel::not_in_groups_sql( 'c1.id', $exclude_group_ids );
 						$page         = $per_batch > 0 ? (int) floor( $offset / $per_batch ) + 1 : 1;
 						$segment_data = $filter_service->getContacts(
 							$where_clause,
@@ -994,7 +996,7 @@ class CampaignRepository extends AbstractRepository {
 		);
 
 		if ( ! empty( $group_ids ) ) {
-			$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch );
+			$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch, false, $exclude_group_ids );
 			$recipients_ids = array_column( $recipients_ids, 'contact_id' );
 			if ( ! empty( $exclude_contact_ids ) ) {
 				$recipients_ids = array_values(

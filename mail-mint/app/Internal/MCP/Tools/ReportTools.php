@@ -70,7 +70,8 @@ class ReportTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function getSiteAnalytics( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getSiteAnalytics( array $params ) {
         $filter     = in_array( $params['filter'] ?? '', self::FILTERS, true ) ? $params['filter'] : 'last_30_days';
         $start_date = sanitize_text_field( $params['start_date'] ?? '' );
         $end_date   = sanitize_text_field( $params['end_date'] ?? '' );
@@ -92,7 +93,8 @@ class ReportTools {
         return $result;
     }
 
-    public static function listEmailHistory( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listEmailHistory( array $params ) {
         global $wpdb;
 
         $paging = MCPHelper::paginationFromInput( $params );

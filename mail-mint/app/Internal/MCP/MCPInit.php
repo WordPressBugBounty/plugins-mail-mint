@@ -21,12 +21,82 @@ use Mint\MRM\Internal\MCP\Observability\MintMcpObservabilityHandler;
 class MCPInit {
 
     /**
+     * Option that lets external MCP clients run destructive tools.
+     * 'no' (default): destructive tools are refused over MCP.
+     */
+    public const ALLOW_DESTRUCTIVE_OPTION = '_mrm_mcp_allow_destructive';
+
+    /**
+     * Set once this request has passed the MCP transport gate, i.e. the
+     * current request is an external MCP client call, not the copilot.
+     *
+     * @var bool
+     */
+    private static $is_mcp_request = false;
+
+    /**
+     * Whether the current request came in through the MCP endpoint.
+     *
+     * @return bool
+     */
+    public static function isMcpRequest(): bool {
+        return self::$is_mcp_request
+            || ( class_exists( '\\GetWPF\\AICore\\Mcp\\Server' ) && \GetWPF\AICore\Mcp\Server::isMcpRequest() );
+    }
+
+    /**
+     * Whether the admin allows external MCP clients to run destructive tools.
+     *
+     * Over MCP the "confirm: true" flag is set by the agent itself, so it is
+     * not a human approval. Destructive tools stay refused unless the admin
+     * turns this on.
+     *
+     * @return bool
+     */
+    public static function allowsDestructiveTools(): bool {
+        $allowed = 'yes' === get_option( self::ALLOW_DESTRUCTIVE_OPTION, 'no' );
+
+        /**
+         * Filter whether external MCP clients may run destructive tools.
+         *
+         * @param bool $allowed Current setting.
+         */
+        return (bool) apply_filters( 'mail_mint/mcp_allow_destructive_tools', $allowed );
+    }
+
+    /**
+     * Policy escape hatch for the "Allow destructive tools" setting.
+     *
+     * Without an approval queue the ai-core policy turns destructive tools
+     * off for external agents. An admin who turned this setting on keeps the
+     * earlier behaviour (the tool runs after the agent re-calls it with
+     * confirm:true), but only where the preset would ask, never in Read only.
+     *
+     * @param string $mode   Mode from the policy (off).
+     * @param string $tier   Tier of the tool.
+     * @param string $client copilot|mcp.
+     * @param string $name   Ability name.
+     * @return bool
+     */
+    public static function allowsOffTool( $mode, $tier, $client, $name ): bool {
+        return 'mcp' === $client
+            && 'destructive' === $tier
+            && self::allowsDestructiveTools()
+            && class_exists( '\\GetWPF\\AICore\\Policy\\Policy' )
+            && 'ask' === \GetWPF\AICore\Policy\Policy::configuredMode( $name, $tier, 'mcp' );
+    }
+
+    /**
      * Wire up all action/filter hooks.
      */
     public function init(): void {
         add_action( 'wp_abilities_api_categories_init', [ $this, 'registerCategory' ] );
         add_action( 'wp_abilities_api_init',            [ $this, 'registerAbilities' ] );
         add_action( 'mcp_adapter_init',                 [ $this, 'registerCustomServer' ] );
+
+        // Serve Mail Mint tools on the combined /getwpf/mcp endpoint too (ai-core).
+        add_filter( 'getwpf_ai/mcp_namespaces', [ $this, 'addCombinedNamespace' ] );
+        add_filter( 'getwpf_ai/mcp_show_off_tool', [ $this, 'showOffTool' ], 10, 3 );
 
         // Start the adapter ourselves. Without this, mcp_adapter_init only fires when another
         // plugin (WooCommerce, WPFunnels, ...) happens to boot it, and /mrm/mcp is missing
@@ -42,6 +112,33 @@ class MCPInit {
         ] as $hook ) {
             add_action( $hook, $invalidate );
         }
+    }
+
+    /**
+     * Opt the mail-mint namespace into the combined MCP endpoint.
+     *
+     * @param array $namespaces Namespaces.
+     * @return array
+     */
+    public function addCombinedNamespace( $namespaces ): array {
+        $namespaces   = (array) $namespaces;
+        $namespaces[] = 'mail-mint';
+        return $namespaces;
+    }
+
+    /**
+     * Keep an off destructive tool listed while "Allow destructive tools" still permits it.
+     *
+     * @param bool   $show    Current decision.
+     * @param string $name    Ability name.
+     * @param string $tier    Tier.
+     * @return bool
+     */
+    public function showOffTool( $show, $name, $tier ): bool {
+        if ( 0 !== strpos( (string) $name, 'mail-mint/' ) ) {
+            return (bool) $show;
+        }
+        return (bool) $show || self::allowsOffTool( 'off', (string) $tier, 'mcp', (string) $name );
     }
 
     /**
@@ -89,6 +186,11 @@ class MCPInit {
             'mail_mint/mcp_ability_names',
             array_keys( AbilitiesRegistrar::getDefinitions() )
         );
+
+        // Shared getwpf/* tools (orders, people, integrations) are served here too.
+        if ( class_exists( '\\GetWPF\\AICore\\Mcp\\Server' ) ) {
+            $ability_names = array_merge( (array) $ability_names, \GetWPF\AICore\Mcp\Server::sharedToolNames() );
+        }
 
         $namespace = apply_filters( 'mail_mint/mcp_server_namespace', 'mrm' );
         $route     = apply_filters( 'mail_mint/mcp_server_route', 'mcp' );
@@ -140,7 +242,13 @@ class MCPInit {
          * @param bool             $allowed Whether the request may reach the MCP server.
          * @param \WP_REST_Request $request The incoming request.
          */
-        return (bool) apply_filters( 'mail_mint/mcp_transport_allowed', $allowed, $request );
+        $allowed = (bool) apply_filters( 'mail_mint/mcp_transport_allowed', $allowed, $request );
+
+        if ( $allowed ) {
+            self::$is_mcp_request = true;
+        }
+
+        return $allowed;
     }
 
     /**
@@ -165,5 +273,57 @@ class MCPInit {
             array_keys( AbilitiesRegistrar::getDefinitions() )
         );
         return count( array_values( array_unique( array_filter( (array) $names ) ) ) );
+    }
+
+    /**
+     * How many tools external agents can actually use right now.
+     *
+     * Same list the endpoint serves (Mail Mint's tools plus the shared
+     * getwpf/* ones), each run through the AI policy the way tools/list is:
+     * a tool that is off for the MCP client is not counted, unless the plugin
+     * still permits it ("Allow destructive tools"). Covers the kill switch, the
+     * permission preset and per-tool overrides.
+     *
+     * @return array{total: int, available: int, killed: bool}
+     */
+    public static function getToolAvailability(): array {
+        $names = (array) apply_filters(
+            'mail_mint/mcp_ability_names',
+            array_keys( AbilitiesRegistrar::getDefinitions() )
+        );
+        if ( class_exists( '\GetWPF\AICore\Mcp\Server' ) ) {
+            $names = array_merge( $names, \GetWPF\AICore\Mcp\Server::sharedToolNames() );
+        }
+        $names = array_values( array_unique( array_filter( array_map( 'strval', $names ) ) ) );
+        $total = count( $names );
+
+        if ( ! class_exists( '\GetWPF\AICore\Policy\Policy' ) || ! class_exists( '\GetWPF\AICore\Policy\Tiers' ) ) {
+            return [ 'total' => $total, 'available' => $total, 'killed' => false ];
+        }
+
+        $killed = class_exists( '\GetWPF\AICore\Settings\Settings' ) && \GetWPF\AICore\Settings\Settings::isKilled();
+        if ( $killed ) {
+            return [ 'total' => $total, 'available' => 0, 'killed' => true ];
+        }
+
+        $available = 0;
+        foreach ( $names as $name ) {
+            $ability = function_exists( 'wp_get_ability' ) ? wp_get_ability( $name ) : null;
+            $tier    = \GetWPF\AICore\Policy\Tiers::of( $ability ? $ability : $name );
+            $mode    = \GetWPF\AICore\Policy\Policy::modeFor(
+                $name,
+                $tier,
+                [
+                    'client'  => \GetWPF\AICore\Policy\Policy::CLIENT_MCP,
+                    'user_id' => get_current_user_id(),
+                ]
+            );
+            if ( \GetWPF\AICore\Policy\Policy::OFF !== $mode
+                || ( class_exists( '\GetWPF\AICore\Mcp\Server' ) && \GetWPF\AICore\Mcp\Server::showsOffTool( $name ) ) ) {
+                $available++;
+            }
+        }
+
+        return [ 'total' => $total, 'available' => $available, 'killed' => false ];
     }
 }

@@ -74,7 +74,8 @@ class TemplateTools {
     // Handlers
     // -----------------------------------------------------------------------
 
-    public static function listEmailTemplates( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function listEmailTemplates( array $params ) {
         $paging = MCPHelper::paginationFromInput( $params );
         $source = sanitize_key( $params['source'] ?? 'all' );
         $search = strtolower( sanitize_text_field( $params['search'] ?? '' ) );
@@ -115,7 +116,8 @@ class TemplateTools {
         ];
     }
 
-    public static function getEmailTemplate( array $params ): array|\WP_Error {
+    /** @return array|\WP_Error */
+    public static function getEmailTemplate( array $params ) {
         $source      = sanitize_key( $params['source'] ?? '' );
         $template_id = (int) ( $params['template_id'] ?? 0 );
 

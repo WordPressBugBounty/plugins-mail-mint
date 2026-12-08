@@ -42,7 +42,7 @@ class AIChatController extends BaseController {
         return current_user_can( 'manage_options' );
     }
 
-    private const CONTEXT_TYPES = [ 'dashboard', 'campaign', 'automation', 'insights' ];
+    public const CONTEXT_TYPES = [ 'dashboard', 'campaign', 'automation', 'insights' ];
 
     /**
      * Progress labels per tool — powers the "Building your idea… 30%" UI.
@@ -118,6 +118,26 @@ class AIChatController extends BaseController {
             return $this->get_error_response( $conversation->get_error_message(), 404 );
         }
 
+        return $this->get_success_response(
+            '',
+            200,
+            self::conversationPayload(
+                $conversation,
+                ConversationStore::getMessages( (int) $conversation['id'] ),
+                AgentLoop::pendingForClient( $conversation['pending'] )
+            )
+        );
+    }
+
+    /**
+     * Body of GET conversations/{id}, shared with getwpf/v1/ai/conversations/{id}.
+     *
+     * @param array $conversation Conversation row.
+     * @param array $rows         Message rows.
+     * @param array $pending      Client-shaped pending calls.
+     * @return array
+     */
+    public static function conversationPayload( array $conversation, array $rows, array $pending ): array {
         $messages = array_map(
             static function ( $row ) {
                 $content    = json_decode( (string) $row['content'], true );
@@ -146,10 +166,10 @@ class AIChatController extends BaseController {
                     'created_at' => $row['created_at'],
                 ];
             },
-            ConversationStore::getMessages( (int) $conversation['id'] )
+            $rows
         );
 
-        return $this->get_success_response( '', 200, [
+        return [
             'conversation' => [
                 'id'           => (int) $conversation['id'],
                 'title'        => $conversation['title'],
@@ -159,10 +179,10 @@ class AIChatController extends BaseController {
                 'status'       => $conversation['status'],
                 // Same shape the step endpoint returns, so reopening a thread
                 // that is awaiting confirmation renders the identical card.
-                'pending'      => AgentLoop::pendingForClient( $conversation['pending'] ),
+                'pending'      => $pending,
             ],
             'messages'     => $messages,
-        ] );
+        ];
     }
 
     /**
@@ -297,7 +317,8 @@ class AIChatController extends BaseController {
         $state  = AgentLoop::confirm(
             (int) $conversation['id'],
             ! empty( $params['approve'] ),
-            sanitize_text_field( $params['deny_reason'] ?? '' )
+            sanitize_text_field( $params['deny_reason'] ?? '' ),
+            in_array( $params['scope'] ?? 'once', [ 'once', 'conversation', 'always' ], true ) ? $params['scope'] : 'once'
         );
 
         return $this->get_success_response( '', 200, $this->decorateState( $state ) );
@@ -727,6 +748,16 @@ class AIChatController extends BaseController {
      * Attach progress labels for executed tools so the UI can animate.
      */
     private function decorateState( array $state ): array {
+        return self::decorate( $state );
+    }
+
+    /**
+     * Progress decoration of a loop state (also used by the shared loop).
+     *
+     * @param array $state Loop state.
+     * @return array
+     */
+    public static function decorate( array $state ): array {
         $progress = null;
         foreach ( (array) ( $state['executed'] ?? [] ) as $event ) {
             $tool = (string) ( $event['tool'] ?? '' );

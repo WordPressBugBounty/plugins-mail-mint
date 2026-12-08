@@ -81,6 +81,7 @@ class DatabaseMigrator {
 		add_action( 'mail_mint_sync_edd_customers', array( $this, 'sync_edd_customers_batch' ), 10, 1 );
 		add_action( 'mailmint_dedupe_broadcast_email_meta', array( $this, 'mm_update_1163_dedupe_broadcast_email_meta' ) );
 		add_action( 'init', array( $this, 'maybe_schedule_broadcast_email_meta_dedupe' ), 20 );
+		add_action( 'init', array( $this, 'maybe_schedule_edd_customers_backfill' ), 20 );
 		add_action( self::CART_INDEX_HOOK, array( $this, 'build_abandoned_cart_indexes' ) );
 		add_action( 'init', array( $this, 'maybe_schedule_abandoned_cart_indexes' ), 20 );
 		add_action( 'init', array( $this, 'install_actions' ) );
@@ -1506,6 +1507,37 @@ class DatabaseMigrator {
 	const EMAIL_META_DEDUPE_DONE = 'mailmint_email_meta_deduped';
 
 	/**
+	 * Queue a one-time backfill of mint_edd_customers from all completed EDD orders.
+	 *
+	 * The table shipped in 1.32.1 without a backfill, so on existing stores it only held orders
+	 * completed after the upgrade. Hooked on `init` (priority 20, after Action Scheduler is ready);
+	 * re-checks each request until EDD is active and the table exists, then records an option so
+	 * it never queues again. The batches run in sync_edd_customers_batch().
+	 *
+	 * @return void
+	 * @since 1.32.4
+	 */
+	public function maybe_schedule_edd_customers_backfill() {
+		if ( get_option( '_mrm_edd_customers_backfill_scheduled' ) || ! MrmCommon::is_edd_active() || ! function_exists( 'edd_get_orders' )
+			|| ! function_exists( 'as_schedule_single_action' ) || ! function_exists( 'as_next_scheduled_action' ) ) {
+			return;
+		}
+
+		global $wpdb;
+		$table = $wpdb->prefix . \Mint\MRM\DataBase\Tables\EDDCustomerSchema::$table_name;
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+
+		// A manual sync may already be running; it rebuilds the same table, so don't queue a second one.
+		if ( false === as_next_scheduled_action( 'mail_mint_sync_edd_customers', null, 'mail-mint-edd-sync' ) ) {
+			as_schedule_single_action( time() + 60, 'mail_mint_sync_edd_customers', array( 'offset' => 0 ), 'mail-mint-edd-sync' );
+		}
+
+		update_option( '_mrm_edd_customers_backfill_scheduled', 'yes' );
+	}
+
+	/**
 	 * Enqueue the background de-duplication of the broadcast email meta table when needed.
 	 *
 	 * Hooked on `init` (priority 20, after Action Scheduler is initialised) rather than the
@@ -1725,7 +1757,8 @@ class DatabaseMigrator {
 		}
 
 		$batch_size     = 200;
-		$offset         = ! empty( $args['offset'] ) ? (int) $args['offset'] : 0;
+		// Action Scheduler passes args positionally (array_values), so the offset arrives as a bare int.
+		$offset         = is_array( $args ) ? ( isset( $args['offset'] ) ? (int) $args['offset'] : 0 ) : (int) $args;
 		$valid_statuses = array( 'wc-completed', 'wc-processing', 'wc-on-hold' );
 
 		if ( 0 === $offset ) {
@@ -1936,7 +1969,8 @@ class DatabaseMigrator {
 		}
 
 		$batch_size = 200;
-		$offset     = ! empty( $args['offset'] ) ? (int) $args['offset'] : 0;
+		// Action Scheduler passes args positionally (array_values), so the offset arrives as a bare int.
+		$offset     = is_array( $args ) ? ( isset( $args['offset'] ) ? (int) $args['offset'] : 0 ) : (int) $args;
 
 		if ( 0 === $offset ) {
 			$wpdb->query( "TRUNCATE TABLE $new_table_name" ); //phpcs:ignore

@@ -91,7 +91,7 @@ class ContactSummaryContext {
 	 * @param int $contact_id Contact ID.
 	 * @return array Engagement summary with recent items.
 	 */
-	private static function email_engagement( $contact_id ) {
+	public static function email_engagement( $contact_id ) {
 		$empty = array(
 			'total'        => 0,
 			'recent_count' => 0,

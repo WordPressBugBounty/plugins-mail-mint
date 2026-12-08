@@ -29,6 +29,7 @@ class McpSettingController extends SettingBaseController {
      *   mcp_enabled      — 'yes' | 'no'
      *   endpoint_url     — full REST URL of the MCP server
      *   tools_count      — number of registered free tools
+     *   tools            — { total, available, killed }: what agents can use under the AI policy
      *   adapter_available — whether wp_register_ability exists
      *
      * @param WP_REST_Request $request
@@ -42,7 +43,9 @@ class McpSettingController extends SettingBaseController {
             'mcp_enabled'       => $enabled,
             'endpoint_url'      => MCPInit::getEndpointUrl(),
             'tools_count'       => MCPInit::getToolCount(),
+            'tools'             => MCPInit::getToolAvailability(),
             'adapter_available' => $adapter_available,
+            'allow_destructive' => get_option( MCPInit::ALLOW_DESTRUCTIVE_OPTION, 'no' ),
         ];
 
         return $this->get_success_response_data( $data );
@@ -51,13 +54,32 @@ class McpSettingController extends SettingBaseController {
     /**
      * POST /mrm/v1/settings/mcp
      *
-     * Accepts: { mcp_enabled: 'yes' | 'no' }
+     * Accepts: { mcp_enabled: 'yes' | 'no' } or { allow_destructive: 'yes' | 'no' }
      *
      * @param WP_REST_Request $request
      * @return \WP_REST_Response
      */
     public function create_or_update( WP_REST_Request $request ) {
-        $params  = MrmCommon::get_api_params_values( $request );
+        $params = MrmCommon::get_api_params_values( $request );
+
+        if ( isset( $params['allow_destructive'] ) ) {
+            $allow = $params['allow_destructive'];
+            if ( ! in_array( $allow, [ 'yes', 'no' ], true ) ) {
+                return $this->get_error_response( __( 'allow_destructive must be "yes" or "no".', 'mail-mint' ) );
+            }
+
+            update_option( MCPInit::ALLOW_DESTRUCTIVE_OPTION, $allow, false );
+
+            return $this->get_success_response_data(
+                [
+                    'message' => 'yes' === $allow
+                        ? __( 'AI agents can now run destructive tools.', 'mail-mint' )
+                        : __( 'Destructive tools are now blocked for AI agents.', 'mail-mint' ),
+                    'tools'   => MCPInit::getToolAvailability(),
+                ]
+            );
+        }
+
         $enabled = isset( $params['mcp_enabled'] ) ? $params['mcp_enabled'] : null;
 
         if ( ! in_array( $enabled, [ 'yes', 'no' ], true ) ) {

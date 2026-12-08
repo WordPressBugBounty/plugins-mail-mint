@@ -148,7 +148,8 @@ class WCSettingController extends SettingBaseController {
 			}
 		}
 
-		as_unschedule_all_actions( 'mail_mint_sync_wc_customers', array(), 'mail-mint-wc-sync' );
+		// Hook only: with a group set, Action Scheduler cancels just actions whose args are exactly array().
+		as_unschedule_all_actions( 'mail_mint_sync_wc_customers' );
 
 		as_schedule_single_action(
 			time() + 5,
@@ -190,7 +191,8 @@ class WCSettingController extends SettingBaseController {
 			}
 		}
 
-		as_unschedule_all_actions( 'mail_mint_sync_edd_customers', array(), 'mail-mint-edd-sync' );
+		// Hook only: with a group set, Action Scheduler cancels just actions whose args are exactly array().
+		as_unschedule_all_actions( 'mail_mint_sync_edd_customers' );
 
 		as_schedule_single_action(
 			time() + 5,

@@ -1074,6 +1074,10 @@ return array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/AI/AgentLoop.php'
 	),
+	'Mint\\MRM\\Internal\\AI\\AiCreatedCampaigns' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/AI/AiCreatedCampaigns.php'
+	),
 	'Mint\\MRM\\Internal\\AI\\Context\\ContactSummaryContext' => array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/AI/Context/ContactSummaryContext.php'
@@ -1082,37 +1086,25 @@ return array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/AI/ConversationStore.php'
 	),
+	'Mint\\MRM\\Internal\\AI\\CopilotHost' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/AI/CopilotHost.php'
+	),
 	'Mint\\MRM\\Internal\\AI\\EmailTemplateEditor' => array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/AI/EmailTemplateEditor.php'
 	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\AbstractProvider' => array(
+	'Mint\\MRM\\Internal\\AI\\MailMintProvider' => array(
 		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/AbstractProvider.php'
+		'path'    => $baseDir . '/app/Internal/AI/MailMintProvider.php'
 	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\AnthropicProvider' => array(
+	'Mint\\MRM\\Internal\\AI\\PeopleBridge' => array(
 		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/AnthropicProvider.php'
+		'path'    => $baseDir . '/app/Internal/AI/PeopleBridge.php'
 	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\GeminiProvider' => array(
+	'Mint\\MRM\\Internal\\AI\\Playbooks' => array(
 		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/GeminiProvider.php'
-	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\OpenAIProvider' => array(
-		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/OpenAIProvider.php'
-	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\ProviderInterface' => array(
-		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/ProviderInterface.php'
-	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\SchemaTranslator' => array(
-		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/SchemaTranslator.php'
-	),
-	'Mint\\MRM\\Internal\\AI\\Providers\\WordPressAIProvider' => array(
-		'version' => 'dev-master',
-		'path'    => $baseDir . '/app/Internal/AI/Providers/WordPressAIProvider.php'
+		'path'    => $baseDir . '/app/Internal/AI/Playbooks.php'
 	),
 	'Mint\\MRM\\Internal\\AI\\Settings\\AISettings' => array(
 		'version' => 'dev-master',
@@ -1129,6 +1121,10 @@ return array(
 	'Mint\\MRM\\Internal\\AI\\ToolGateway' => array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/AI/ToolGateway.php'
+	),
+	'Mint\\MRM\\Internal\\AI\\Toolsets' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/AI/Toolsets.php'
 	),
 	'Mint\\MRM\\Internal\\AbandonedCart\\AbandonedCart' => array(
 		'version' => 'dev-master',
@@ -1394,6 +1390,10 @@ return array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/MCP/Observability/MintMcpObservabilityHandler.php'
 	),
+	'Mint\\MRM\\Internal\\MCP\\ToolTiers' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/MCP/ToolTiers.php'
+	),
 	'Mint\\MRM\\Internal\\MCP\\Tools\\AutomationTools' => array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/MCP/Tools/AutomationTools.php'
@@ -1421,6 +1421,14 @@ return array(
 	'Mint\\MRM\\Internal\\MCP\\Tools\\FormTools' => array(
 		'version' => 'dev-master',
 		'path'    => $baseDir . '/app/Internal/MCP/Tools/FormTools.php'
+	),
+	'Mint\\MRM\\Internal\\MCP\\Tools\\InsightTools' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/MCP/Tools/InsightTools.php'
+	),
+	'Mint\\MRM\\Internal\\MCP\\Tools\\OrderTools' => array(
+		'version' => 'dev-master',
+		'path'    => $baseDir . '/app/Internal/MCP/Tools/OrderTools.php'
 	),
 	'Mint\\MRM\\Internal\\MCP\\Tools\\ReportTools' => array(
 		'version' => 'dev-master',
