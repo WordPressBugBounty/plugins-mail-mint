@@ -24,9 +24,10 @@ class SingleShotAIService {
      *
      * @param string $system    System/instruction prompt.
      * @param string $user_text User content to act on.
+     * @param bool   $announce  Whether to fire `mailmint_ai_generated`. False when the user text must not reach any listener.
      * @return string|\WP_Error Generated text, or an error.
      */
-    public static function generate( string $system, string $user_text ) {
+    public static function generate( string $system, string $user_text, bool $announce = true ) {
         if ( '' === trim( $user_text ) ) {
             return new \WP_Error( 'ai_empty_prompt', __( 'There is nothing for the AI to work with.', 'mrm' ) );
         }
@@ -55,15 +56,17 @@ class SingleShotAIService {
             return new \WP_Error( 'ai_empty_response', __( 'The AI returned no content. Please try again.', 'mrm' ) );
         }
 
-        /**
-         * Fires after a single-shot generation completes.
-         *
-         * @param string $system    The system prompt used.
-         * @param string $user_text The user content acted on.
-         * @param string $text      The generated text.
-         * @param string $provider  Active provider slug.
-         */
-        do_action( 'mailmint_ai_generated', $system, $user_text, $text, $provider->slug() );
+        if ( $announce ) {
+            /**
+             * Fires after a single-shot generation completes.
+             *
+             * @param string $system    The system prompt used.
+             * @param string $user_text The user content acted on.
+             * @param string $text      The generated text.
+             * @param string $provider  Active provider slug.
+             */
+            do_action( 'mailmint_ai_generated', $system, $user_text, $text, $provider->slug() );
+        }
 
         return $text;
     }

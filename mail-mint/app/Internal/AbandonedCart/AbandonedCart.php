@@ -19,6 +19,7 @@ namespace Mint\MRM\Internal\AbandonedCart;
 use Mint\MRM\Internal\AbandonedCart\Helper\CartCommon;
 use Mint\MRM\Internal\AbandonedCart\Scheduler\AbandonedCartRunScheduler;
 use Mint\MRM\Internal\AbandonedCart\Scheduler\CartGroupJanitor;
+use Mint\MRM\Internal\AbandonedCart\Scheduler\CartLinesFill;
 use MRM\Common\MrmCommon;
 
 /**
@@ -78,6 +79,9 @@ class AbandonedCart {
 		 * Action Scheduler has already finished with, so it is safe to run either way.
 		 */
 		new CartGroupJanitor();
+
+		// Also ahead of it: it must notice that Pro owns tracking, to fill again afterwards.
+		new CartLinesFill();
 
 		if ( self::is_owned_by_pro() ) {
 			return;

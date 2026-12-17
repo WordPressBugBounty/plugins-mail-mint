@@ -28,6 +28,10 @@ use Mint\MRM\DataBase\Models\CustomFieldModel;
 use Mint\MRM\DataBase\Models\FormModel;
 use Mint\MRM\Utilites\Helper\Contact;
 use Mint\MRM\Internal\Optin\UnsubscribeReasons;
+use Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService;
+use Mint\MRM\Internal\Commerce\RfmScorer;
+use Mint\MRM\Internal\Commerce\PredictionScorer;
+use Mint\MRM\Internal\Admin\Segmentation\EngagementScorer;
 use Mint\MRM\Utilites\Helper\Import;
 use Mint\MRM\Internal\Import\ImportService;
 use WP_REST_Response;
@@ -292,6 +296,29 @@ class ContactController extends AdminBaseController {
 				 * @since 1.7.0
 				 */
 				$contact['customer_summery'] = apply_filters( 'mail_mint_contact_profile_stats', $contact );
+			}
+
+			// Top level, so a filter on the summary cannot drop it (spec 0016).
+			if ( SegmentFilterService::rfmFiltersAvailable() ) {
+				$rfm = RfmScorer::for_email( isset( $contact['email'] ) ? $contact['email'] : '' );
+				if ( $rfm ) {
+					$contact['rfm'] = $rfm;
+				}
+			}
+
+			// Estimates, at the top level for the same reason (spec 0018).
+			if ( SegmentFilterService::predictionFiltersAvailable() ) {
+				$prediction = PredictionScorer::for_email( isset( $contact['email'] ) ? $contact['email'] : '' );
+				if ( $prediction ) {
+					$contact['prediction'] = $prediction;
+				}
+			}
+
+			if ( SegmentFilterService::engagementFiltersAvailable() ) {
+				$engagement = EngagementScorer::for_contact( $contact_id );
+				if ( $engagement ) {
+					$contact['engagement'] = $engagement;
+				}
 			}
 
 			return $this->get_success_response( 'Contact has been retrieved successfully.', 200, $contact );

@@ -147,14 +147,29 @@ class ContactModel {
 			$args[ 'groups' ]
 		);
 
+		// Read before the write: data kept under an address has to follow it.
+		$old_email = empty( $args['email'] ) ? '' : (string) $wpdb->get_var( $wpdb->prepare( "SELECT email FROM {$contacts_table} WHERE id = %d", $contact_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+
 		try {
-			$wpdb->update(
+			$updated = $wpdb->update(
 				$contacts_table,
 				$args,
 				array( 'ID' => $contact_id )
 			); // db call ok. ; no-cache ok.
 		} catch ( \Exception $e ) {
 			return false;
+		}
+
+		if ( $old_email && false !== $updated && 0 !== strcasecmp( $old_email, $args['email'] ) ) {
+			/**
+			 * Fires after a contact's email address changed.
+			 *
+			 * @param int    $contact_id Contact id.
+			 * @param string $old_email Address before.
+			 * @param string $new_email Address now.
+			 * @since 1.33.0
+			 */
+			do_action( 'mailmint_contact_email_changed', (int) $contact_id, $old_email, $args['email'] );
 		}
 		return true;
 	}
@@ -361,6 +376,7 @@ class ContactModel {
 		try {
 			do_action('mailmint_after_delete_contact', $id);
 			self::remove_form_entries_for_deleted_contact( $id );
+			EventModel::forget_contacts( array( (int) $id ) );
 			$wpdb->delete( $contact_meta_table, array( 'contact_id' => $id ) ); // db call ok. ; no-cache ok.
 			$wpdb->delete( $contact_note_table, array( 'contact_id' => $id ) ); // db call ok. ; no-cache ok.
 			$wpdb->delete( $contact_group_pivot_table, array( 'contact_id' => $id ) ); // db call ok. ; no-cache ok.
@@ -395,6 +411,7 @@ class ContactModel {
 					do_action('mailmint_after_delete_contact', $id);
 				}
 			}
+			EventModel::forget_contacts( array_map( 'intval', (array) $contact_ids ) );
 			$contact_ids      = implode( ',', array_map( 'intval', $contact_ids ) );
 			$ids_placeholder  = implode( ',', array_fill( 0, substr_count( $contact_ids, ',' ) + 1, '%d' ) );
 			$ids_array        = array_map( 'intval', explode( ',', $contact_ids ) );

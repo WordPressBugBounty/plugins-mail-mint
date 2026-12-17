@@ -756,6 +756,9 @@ class AutomationModel {
 			$automation_job_table  = $wpdb->prefix . AutomationJobSchema::$table_name;
 			$automation_step_table = $wpdb->prefix . AutomationStepSchema::$table_name;
 
+			// Before the automation's own rows go: keep its name and stop its waiting runs (spec 0011).
+			\MintMail\App\Internal\Automation\AutomationRuns::forget_automation( $automation_id );
+
 			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$wpdb->delete( $automation_meta_table, array( 'automation_id' => $automation_id ) ); // db call ok. ; no-cache ok. //  phpcs:ignore.
 			$wpdb->delete( $automation_log_table, array( 'automation_id' => $automation_id ) ); // db call ok. ; no-cache ok. //  phpcs:ignore.

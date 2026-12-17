@@ -246,6 +246,8 @@ class ExportJob {
 				return $this->export_form_submissions( $ref_date, $last_id, $export_file );
 			case 'abandoned_carts':
 				return $this->export_abandoned_carts( $ref_date, $last_id, $export_file );
+			case 'events':
+				return $this->export_events( $ref_date, $last_id, $export_file );
 			case 'download_tracking':
 				return $this->export_lead_magnet_download_tracking( $ref_date, $last_id, $export_file );
 			default:
@@ -272,6 +274,7 @@ class ExportJob {
 			'automation_jobs'  => array( 'table' => $wpdb->prefix . 'mint_automation_jobs', 'col' => 'id', 'where' => "status = 'completed' AND created_at < %s AND id > %d" ),
 			'form_submissions' => array( 'table' => $wpdb->prefix . 'mint_form_submissions', 'col' => 'id', 'where' => "created_at < %s AND id > %d" ),
 			'abandoned_carts'  => array( 'table' => $wpdb->prefix . 'mint_abandoned_carts', 'col' => 'id', 'where' => "status IN ('recovered','lost') AND created_at < %s AND id > %d" ),
+			'events'           => array( 'table' => $wpdb->prefix . 'mint_events', 'col' => 'id', 'where' => "occurred_at < %s AND id > %d" ),
 			'download_tracking' => array( 'table' => $wpdb->prefix . 'mint_lead_magnet_download_tracking', 'col' => 'id', 'where' => "(is_used = 1 OR expires_at < NOW()) AND created_at < %s AND id > %d" ),
 		);
 
@@ -280,6 +283,10 @@ class ExportJob {
 		}
 
 		$cfg = $table_map[ $category ];
+		if ( 'events' === $category ) {
+			// Event times are GMT, the cutoff is site time (spec 0020).
+			$ref_date = get_gmt_from_date( $ref_date );
+		}
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$max_id = $wpdb->get_var( $wpdb->prepare( "SELECT MAX({$cfg['col']}) FROM {$cfg['table']} WHERE {$cfg['where']} ORDER BY {$cfg['col']} LIMIT %d", $ref_date, $last_id, self::CHUNK_SIZE ) );
 
@@ -688,6 +695,68 @@ class ExportJob {
 			$export_file,
 			$rows,
 			array( 'email', 'is_used', 'expires_at', 'ip_address', 'created_date' ),
+			$last_id === 0
+		);
+
+		return count( $rows );
+	}
+
+
+	/**
+	 * Exports a chunk of mint_events rows to CSV, one row per event with its properties as JSON (spec 0020).
+	 *
+	 * Columns: contact_email, event_name, event_id, occurred_at_gmt, source, properties.
+	 *
+	 * @since 1.33.0
+	 * @param string $ref_date    Cutoff datetime string (site time).
+	 * @param int    $last_id     Last processed id for keyset pagination.
+	 * @param string $export_file Absolute path to the CSV file.
+	 * @return int Number of rows written.
+	 */
+	private function export_events( string $ref_date, int $last_id, string $export_file ): int {
+		global $wpdb;
+
+		$events = $wpdb->prefix . 'mint_events';
+		$props  = $wpdb->prefix . 'mint_event_properties';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT ev.id, con.email AS contact_email, ev.name AS event_name, ev.event_id, ev.occurred_at AS occurred_at_gmt, ev.source
+				FROM {$events} ev
+				LEFT JOIN {$wpdb->prefix}mint_contacts con ON ev.contact_id = con.id
+				WHERE ev.occurred_at < %s
+				  AND ev.id > %d
+				ORDER BY ev.id
+				LIMIT %d",
+				get_gmt_from_date( $ref_date ),
+				$last_id,
+				self::CHUNK_SIZE
+			),
+			ARRAY_A
+		);
+
+		if ( empty( $rows ) ) {
+			return 0;
+		}
+
+		$ids = implode( ',', array_map( 'intval', wp_list_pluck( $rows, 'id' ) ) );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$found = $wpdb->get_results( "SELECT event_row_id, prop_key, value_type, value_text, value_num FROM {$props} WHERE event_row_id IN ({$ids})", ARRAY_A );
+		$by_id = array();
+		foreach ( (array) $found as $prop ) {
+			$value = 'number' === $prop['value_type'] ? 0 + $prop['value_num'] : ( 'bool' === $prop['value_type'] ? (bool) (int) $prop['value_num'] : $prop['value_text'] );
+			$by_id[ (int) $prop['event_row_id'] ][ $prop['prop_key'] ] = $value;
+		}
+
+		foreach ( $rows as $index => $row ) {
+			$rows[ $index ]['properties'] = wp_json_encode( isset( $by_id[ (int) $row['id'] ] ) ? $by_id[ (int) $row['id'] ] : new \stdClass() );
+		}
+
+		$this->write_rows_to_csv(
+			$export_file,
+			$rows,
+			array( 'contact_email', 'event_name', 'event_id', 'occurred_at_gmt', 'source', 'properties' ),
 			$last_id === 0
 		);
 

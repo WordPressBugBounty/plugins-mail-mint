@@ -20,7 +20,6 @@ use Mint\MRM\DataBase\Tables\EmailSchema;
 use Mint\MRM\DataBase\Tables\CampaignSchema;
 use Mint\Mrm\Internal\Traits\Singleton;
 use MRM\Common\MrmCommon;
-use MailMintPro\Mint\Internal\Admin\Segmentation\FilterSegmentContacts;
 use Mint\MRM\Utilites\Helper\Campaign;
 
 /**
@@ -1207,24 +1206,32 @@ class CampaignModel {
 	 * @param array      $email Campaign email.
 	 * @param string     $status Campaign status.
 	 * @param string     $schedule Campaign schedule datetime.
-	 * @param int|string $offset Offset.
+	 * @param int|string $offset Position offset. Kept for older callers: the send restarts from the first contact and skips who is already queued.
 	 * @param int|string $per_batch Fetch per batch.
+	 * @param int|null   $after_id Last contact id already queued. When given, the send continues after it.
 	 *
 	 * @return void
 	 *
 	 * @since 1.0.0
+	 * @since 1.33.0 Added the `$after_id` parameter.
 	 */
-	public static function schedule_campaign_action( int $campaign_id, array $email, string $status, string $schedule = '', $offset = 0, $per_batch = 200 ) {
+	public static function schedule_campaign_action( int $campaign_id, array $email, string $status, string $schedule = '', $offset = 0, $per_batch = 200, $after_id = null ) {
 		if ( $campaign_id && ! empty( $email ) ) {
-			$args  = array(
+			$args = array(
 				array(
 					'campaign_id'     => $campaign_id,
 					'campaign_status' => $status,
 					'email'           => $email,
-					'offset'          => $offset,
 					'per_batch'       => $per_batch,
 				),
 			);
+
+			if ( null === $after_id ) {
+				$args[0]['offset'] = $offset;
+			} else {
+				$args[0]['after_id'] = (int) $after_id;
+			}
+
 			$group = 'mailmint-campaign-schedule-' . $campaign_id;
 
 			// Check if a PENDING (not in-progress) scheduling action exists for this campaign.
@@ -1499,77 +1506,7 @@ class CampaignModel {
 	 * @since 1.13.6
 	 */
 	public static function get_campaign_recipients_email( $campaign_id, $offset = 0, $per_batch = 0 ){
-		$all_recipients = self::get_campaign_meta_value( $campaign_id, 'recipients' );
-		$all_recipients = maybe_unserialize( $all_recipients );
-		$contacts       = array();
-
-		// Build the set of contact IDs to exclude (from excluded lists + excluded tags).
-		$exclude_group_ids = array_merge(
-			array_column( $all_recipients['exclude_lists'] ?? array(), 'id' ),
-			array_column( $all_recipients['exclude_tags'] ?? array(), 'id' )
-		);
-		$exclude_contact_ids = array();
-		if ( ! empty( $exclude_group_ids ) ) {
-			$excluded_rows       = ContactGroupPivotModel::get_contacts_to_group( $exclude_group_ids );
-			$exclude_contact_ids = array_flip( array_column( $excluded_rows, 'contact_id' ) );
-		}
-
-		if ( !empty( $all_recipients['segments'] ) ) {
-			$segment_id = isset( $all_recipients['segments'][0]['id'] ) ? $all_recipients['segments'][0]['id'] : 0;
-
-			if (class_exists('MailMintPro\Mint\Internal\Admin\Segmentation\FilterSegmentContacts')) {
-				// Subscribed-only and exclusions go into the query, not a filter on the page it returns.
-				$segment      = ContactGroupModel::get( $segment_id );
-				$segment      = isset( $segment['data'] ) ? maybe_unserialize( $segment['data'] ) : array();
-				$where        = FilterSegmentContacts::get_filter_where_query( FilterSegmentContacts::get_prepared_data( isset( $segment['filters'] ) ? (array) $segment['filters'] : array() ) );
-				$segment_data = array();
-				if ( '' !== $where ) {
-					$where        = "( {$where} ) AND c1.status = 'subscribed'" . ContactGroupPivotModel::not_in_groups_sql( 'c1.id', $exclude_group_ids );
-					$segment_data = array( 'contacts' => FilterSegmentContacts::filter_contacts( $where, $offset, $per_batch, 'email', 'ASC', false, 'id, email, status' ) );
-				}
-
-				if (!empty($segment_data['contacts']['data'])) {
-					foreach ($segment_data['contacts']['data'] as $contact) {
-						if ($contact['status'] === 'subscribed' && ! isset( $exclude_contact_ids[ $contact['id'] ] ) ) {
-							$contacts[$contact['id']] = $contact;
-						}
-					}
-				}
-			}
-
-			return array_values( $contacts );
-		} else {
-			$group_ids = array_merge(
-				$all_recipients['lists'] ?? array(),
-				$all_recipients['tags'] ?? array()
-			);
-
-			if ( !empty( $group_ids ) ) {
-				$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch, false, $exclude_group_ids );
-				$recipients_ids = array_column( $recipients_ids, 'contact_id' );
-				if ( ! empty( $exclude_contact_ids ) ) {
-					$recipients_ids = array_values( array_filter( $recipients_ids, function( $cid ) use ( $exclude_contact_ids ) {
-						return ! isset( $exclude_contact_ids[ $cid ] );
-					} ) );
-				}
-				$contacts = ContactModel::get_single_email( $recipients_ids );
-			} else {
-				// No lists, tags, or segments — send to all subscribed contacts.
-				global $wpdb;
-				$contact_table = esc_sql( $wpdb->prefix . ContactSchema::$table_name );
-				$sql           = $wpdb->prepare( "SELECT `id`, `email` FROM `{$contact_table}` WHERE `status` = %s", 'subscribed' ); //phpcs:ignore
-				if ( ! empty( $exclude_contact_ids ) ) {
-					$ids_placeholder = implode( ',', array_fill( 0, count( $exclude_contact_ids ), '%d' ) );
-					$sql            .= $wpdb->prepare( " AND `id` NOT IN ({$ids_placeholder})", array_keys( $exclude_contact_ids ) ); //phpcs:ignore
-				}
-				if ( $per_batch ) {
-					$sql .= $wpdb->prepare( ' LIMIT %d, %d', (int) $offset, (int) $per_batch );
-				}
-				$contacts = $wpdb->get_results( $sql, ARRAY_A ); //phpcs:ignore
-			}
-
-			return $contacts;
-		}
+		return ( new \Mint\MRM\Database\Repositories\CampaignRepository() )->getRecipients( (int) $campaign_id, (int) $offset, (int) $per_batch );
 	}
 
 	/**

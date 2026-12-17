@@ -897,13 +897,8 @@ class AIGenerateController extends BaseController {
      * @return array|\WP_Error
      */
     private function decode_model_json( string $raw ) {
-        $raw = trim( $raw );
-        if ( preg_match( '/```(?:json)?\s*(.*?)\s*```/is', $raw, $match ) ) {
-            $raw = $match[1];
-        }
-
-        $decoded = json_decode( $raw, true );
-        if ( ! is_array( $decoded ) ) {
+        $decoded = \Mint\MRM\Internal\AI\ModelJson::decode( $raw );
+        if ( null === $decoded ) {
             return new \WP_Error( 'ai_bad_json', __( 'The AI returned an email we could not read. Please try again.', 'mrm' ) );
         }
 
@@ -1204,14 +1199,9 @@ class AIGenerateController extends BaseController {
      * @return array|\WP_Error
      */
     private function parse_business_json( string $raw ) {
-        $raw = trim( $raw );
-        // Tolerate a model wrapping the JSON in a markdown code fence despite instructions.
-        if ( preg_match( '/```(?:json)?\s*(.*?)\s*```/is', $raw, $match ) ) {
-            $raw = $match[1];
-        }
-
-        $decoded = json_decode( $raw, true );
-        if ( ! is_array( $decoded ) ) {
+        // Tolerates a model wrapping the JSON in a markdown code fence despite instructions.
+        $decoded = \Mint\MRM\Internal\AI\ModelJson::decode( $raw );
+        if ( null === $decoded ) {
             return new \WP_Error( 'ai_bad_json', __( 'Could not read business details from that website. Try entering them manually.', 'mrm' ) );
         }
 

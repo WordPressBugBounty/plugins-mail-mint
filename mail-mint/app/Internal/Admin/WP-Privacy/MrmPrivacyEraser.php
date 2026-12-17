@@ -100,6 +100,7 @@ class MrmPrivacyEraser {
 			array( '%s' )
 		);
 		$removed += $deleted ? (int) $deleted : 0;
+		$removed += \MintMail\App\Internal\Automation\AutomationRuns::forget_email( $email );
 
 		// Abandoned carts (pro feature — only if table exists).
 		$carts_table = $wpdb->prefix . 'mint_abandoned_carts';

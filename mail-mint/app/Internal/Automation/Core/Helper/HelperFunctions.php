@@ -586,6 +586,7 @@ class HelperFunctions { //phpcs:ignore
 					$now
 				)
 			); // db call ok. ; no-cache ok.
+			AutomationRuns::step_logged( $payload );
 		}
 	}
 
@@ -1932,6 +1933,46 @@ class HelperFunctions { //phpcs:ignore
 	}
 
 	/**
+	 * Checks if AffiliateWP is active.
+	 *
+	 * @return bool True when AffiliateWP is loaded.
+	 * @since 1.33.0
+	 */
+	public static function is_affiliatewp_active() {
+		return function_exists( 'affiliate_wp' );
+	}
+
+	/**
+	 * Checks if CreatorLMS is active.
+	 *
+	 * @return bool True when CreatorLMS is loaded.
+	 * @since 1.33.0
+	 */
+	public static function is_creatorlms_active() {
+		return defined( 'CREATOR_LMS_VERSION' );
+	}
+
+	/**
+	 * Checks if CreatorLMS Pro is active (CreatorLMS memberships).
+	 *
+	 * @return bool True when CreatorLMS and CreatorLMS Pro are loaded.
+	 * @since 1.33.0
+	 */
+	public static function is_creatorlms_pro_active() {
+		return defined( 'CREATOR_LMS_VERSION' ) && defined( 'CREATOR_LMS_PRO_VERSION' );
+	}
+
+	/**
+	 * Checks if Easy Digital Downloads Software Licensing is active.
+	 *
+	 * @return bool True when EDD Software Licensing is loaded.
+	 * @since 1.33.0
+	 */
+	public static function is_edd_software_licensing_active() {
+		return function_exists( 'edd_software_licensing' );
+	}
+
+	/**
 	 * Check if the Contact Form 7 plugin is active on the WordPress site.
 	 *
 	 * @return bool Returns true if the Contact Form 7 plugin is active, false otherwise.
@@ -3046,6 +3087,7 @@ class HelperFunctions { //phpcs:ignore
 			)
 		);
 		$result['exited_steps'] += (int) $updated;
+		AutomationRuns::stop( $automation_id, $identifier, 'user' );
 
 		return $result;
 	}
@@ -3097,6 +3139,7 @@ class HelperFunctions { //phpcs:ignore
 		if ( is_wp_error( $queued ) ) {
 			return $queued;
 		}
+		AutomationRuns::reopen( $automation_id, $identifier );
 
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->prepare(
@@ -3166,6 +3209,7 @@ class HelperFunctions { //phpcs:ignore
 				'identifier'    => $new_identifier,
 			)
 		);
+		AutomationRuns::enter( $automation_id, $new_identifier, $email );
 
 		return array( 'identifier' => $new_identifier );
 	}

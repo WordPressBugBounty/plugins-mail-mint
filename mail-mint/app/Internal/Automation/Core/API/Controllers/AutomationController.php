@@ -414,8 +414,18 @@ class AutomationController extends AdminBaseController {
         $params = MrmCommon::get_api_params_values( $request );
         if( !empty( $params['id'] ) ){
             $single_recipe = AutomationRecipe::get_single_recipe( $params['id'] );
-            $single_recipe['automation_data']  = !empty($single_recipe['automation_data']) ? $single_recipe['automation_data'] : [];
-            $single_recipe['automation_data'] = json_decode( $single_recipe['automation_data'] ,true);
+            if ( empty( $single_recipe ) || ! is_array( $single_recipe ) ) {
+                return $this->get_error_response( __( 'Recipe not found.', 'mrm' ), 404 );
+            }
+            if ( AutomationRecipe::is_segment_recipe( $params['id'] ) ) {
+                $segment_recipe = AutomationRecipe::segment_automation( $params['id'] );
+                if ( is_wp_error( $segment_recipe ) ) {
+                    return $this->get_error_response( $segment_recipe->get_error_message(), $segment_recipe->get_error_data()['status'] );
+                }
+                $single_recipe['automation_data'] = wp_json_encode( $segment_recipe );
+            }
+            $automation_data                  = isset( $single_recipe['automation_data'] ) ? $single_recipe['automation_data'] : '';
+            $single_recipe['automation_data'] = is_string( $automation_data ) ? json_decode( $automation_data, true ) : ( is_array( $automation_data ) ? $automation_data : array() );
             if ( !empty( $single_recipe ) ) {
                 $automations = !empty($single_recipe['automation_data']) ? $single_recipe['automation_data'] : []  ;
                 $automations['name'] = !empty($single_recipe['automationTitle']) ? $single_recipe['automationTitle'] : 'Untitled';

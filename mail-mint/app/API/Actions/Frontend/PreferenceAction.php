@@ -14,9 +14,10 @@ namespace Mint\MRM\API\Actions;
 
 use Mint\MRM\API\Actions\Action;
 use Mint\MRM\DataBase\Models\ContactGroupModel;
-use Mint\MRM\DataBase\Models\ContactModel;
 use Mint\MRM\DataBase\Models\ContactGroupPivotModel;
+use Mint\MRM\DataBase\Models\ContactModel;
 use Mint\MRM\DataBase\Models\CustomFieldModel;
+use Mint\MRM\Internal\Optin\PreferenceCenter;
 use MRM\Common\MrmCommon;
 
 
@@ -27,106 +28,152 @@ use MRM\Common\MrmCommon;
 class PreferenceAction implements Action {
 
 	/**
-	 * Preference update from email
+	 * Saves a contact's choices from the email preference page.
 	 *
-	 * @param array $params Parameter.
-	 * @return array
+	 * The contact's link token is the only credential on this endpoint, so
+	 * everything it may change is decided here, from the preference settings,
+	 * and never from what the form happens to post: fields the admin did not
+	 * make editable are ignored, only lists the contact may manage are added or
+	 * removed, and status changes follow PreferenceCenter::get_allowed_statuses().
+	 *
+	 * @param array $params Request parameters; `post_data` is the serialized form.
+	 * @return array {
+	 *     @type string $status         'success' or 'failed'.
+	 *     @type string $message        Message for the contact.
+	 *     @type string $contact_status The contact's status after saving (on success).
+	 * }
 	 * @since 1.0.0
+	 * @since 1.33.0 Enforces the preference settings server-side.
 	 */
 	public function update_preference( $params ) {
 		$response = array(
 			'status'  => 'failed',
-			'message' => 'Something went wrong. Please try again!',
+			'message' => __( 'Something went wrong. Please try again!', 'mrm' ),
 		);
-		if ( empty( $params['post_data'] ) ) {
+		if ( empty( $params['post_data'] ) || ! is_string( $params['post_data'] ) ) {
 			return $response;
 		}
-        $get_param_data = wp_unslash( $params['post_data'] ); //phpcs:ignore
-		parse_str( $get_param_data, $post_data );
+		parse_str( wp_unslash( $params['post_data'] ), $post_data );
 
-		$pref_data   = array();
-		$meta_fields = array();
-		$custom_field_slugs = array_column( CustomFieldModel::get_all( 0, 200 )['data'], 'slug' );
-
-		if ( !empty( $post_data ) ) {
-			foreach ( $post_data as $key => $value ) {
-				switch ( $key ) {
-					case 'last_name':
-					case 'first_name':
-					case 'status':
-						$pref_data[ $key ] = sanitize_text_field( $value );
-						break;
-					default:
-						if ( in_array( $key, $custom_field_slugs, true ) ) {
-							$meta_fields[ $key ] = is_array( $value )
-								? array_map( 'sanitize_text_field', $value )
-								: sanitize_textarea_field( $value );
-						}
-						break;
-				}
-			}
-		}
-
-		$list_ids = isset( $post_data['mrm_list'] ) ? $post_data['mrm_list'] : array();
-
-		// SECURITY: the link token is the only credential on this endpoint, so it is
-		// validated and resolved through the shared helper rather than
-		// being handed straight to a query. Prior to 1.31.2 the token was md5( email ),
-		// which made every contact record forgeable by anyone who knew the address.
-		$contact_hash = isset( $post_data['contact_hash'] ) ? $post_data['contact_hash'] : '';
+		// SECURITY: the link token is validated and resolved through the shared helper
+		// rather than handed straight to a query. Prior to 1.31.2 the token was
+		// md5( email ), which made every contact record forgeable by anyone who knew
+		// the address.
+		$contact_hash = isset( $post_data['contact_hash'] ) && is_string( $post_data['contact_hash'] ) ? $post_data['contact_hash'] : '';
 		$contact_id   = MrmCommon::resolve_contact_id_by_link_hash( $contact_hash );
+		$contact      = $contact_id ? ContactModel::get( $contact_id ) : array();
 
-		if ( ! $contact_id ) {
+		if ( empty( $contact ) ) {
 			return $response;
 		}
 
-		if ( $contact_id ) {
-			$contact   = ContactModel::get( $contact_id );
-			$assign_id = array();
-			if ( $contact ) {
-				$assign_list = ContactGroupModel::get_lists_to_contact( $contact );
-				if ( ! empty( $assign_list[ 'lists' ] ) ) {
-					foreach ( $assign_list[ 'lists' ] as $list ) {
-						$assign_id[] = $list->id;
-					}
-				}
-			}
+		$settings       = PreferenceCenter::get_settings();
+		$current_status = isset( $contact['status'] ) ? $contact['status'] : '';
+		$contact_data   = array();
 
-			$settings = get_option( '_mrm_general_preference', array() );
-
-			if ( !empty( $settings[ 'preference' ] ) ) {
-				if ( 'contact-manage-following' === $settings[ 'preference' ] ) {
-					$settings_lists_ids = isset( $settings[ 'lists' ] ) ? array_column( $settings[ 'lists' ], 'id' ) : array();
-
-					$_removed_ids = array();
-					foreach ( $settings_lists_ids as $_id ) {
-						if ( ! in_array( $_id, $list_ids, true ) ) {
-							$_removed_ids[] = $_id;
-						}
-					}
-
-					if ( ! empty( $_removed_ids ) ) {
-						ContactGroupPivotModel::delete_groups_to_contact( $contact_id, $_removed_ids );
-					}
-				} elseif ( 'contact-manage' === $settings[ 'preference' ] ) {
-					ContactGroupPivotModel::delete_groups_to_contact( $contact_id, $assign_id );
-				}
-			}
-
-			$update_contact = ContactModel::update( $pref_data, $contact_id );
-			if ( $update_contact ) {
-				if ( ! empty( $meta_fields ) ) {
-					ContactModel::update_meta_fields( $contact_id, array( 'meta_fields' => $meta_fields ) );
-				}
-				$pivot_res = empty( $list_ids ) || ContactGroupModel::set_tags_to_contact( $list_ids, $contact_id );
-				if ( $pivot_res ) {
-					$response = array(
-						'status'  => 'success',
-						'message' => __( 'Preference Has Been Updated Successfully.', 'mrm' ),
-					);
-				}
+		foreach ( array( 'first_name', 'last_name' ) as $field ) {
+			if ( PreferenceCenter::is_field_editable( $settings, $field ) && isset( $post_data[ $field ] ) && is_string( $post_data[ $field ] ) ) {
+				$contact_data[ $field ] = sanitize_text_field( $post_data[ $field ] );
 			}
 		}
-		return $response;
+
+		$new_status = $current_status;
+		if ( PreferenceCenter::is_field_editable( $settings, 'status' ) && isset( $post_data['status'] ) && is_string( $post_data['status'] ) ) {
+			$requested = sanitize_key( $post_data['status'] );
+			if ( $requested !== $current_status && in_array( $requested, PreferenceCenter::get_allowed_statuses( $current_status ), true ) ) {
+				$new_status             = $requested;
+				$contact_data['status'] = $requested;
+			}
+		}
+
+		$meta_fields = $this->collect_custom_fields( $post_data );
+
+		if ( ! empty( $contact_data ) && ! ContactModel::update( $contact_data, $contact_id ) ) {
+			return $response;
+		}
+		if ( ! empty( $meta_fields ) ) {
+			ContactModel::update_meta_fields( $contact_id, array( 'meta_fields' => $meta_fields ) );
+		}
+		if ( 'subscribed' === $new_status && 'unsubscribed' === $current_status ) {
+			// Same clean-up as the resubscribe link.
+			ContactModel::delete_contact_meta_by_key( $contact_id, 'unsubscribe_reason' );
+			ContactModel::delete_contact_meta_by_key( $contact_id, 'unsubscribe_reason_text' );
+		}
+
+		$this->sync_lists( $settings, $contact_id, $post_data );
+
+		return array(
+			'status'         => 'success',
+			'message'        => __( 'Your preferences have been saved.', 'mrm' ),
+			'contact_status' => $new_status,
+		);
+	}
+
+	/**
+	 * Custom field values from the form, limited to fields that exist.
+	 *
+	 * Checkbox fields post an empty first value, so unticking every option
+	 * clears the field instead of leaving it unchanged.
+	 *
+	 * @param array $post_data Parsed form data.
+	 * @return array Field slug => sanitized value.
+	 * @since 1.33.0
+	 */
+	private function collect_custom_fields( $post_data ) {
+		$fields = CustomFieldModel::get_all( 0, 200 );
+		$slugs  = isset( $fields['data'] ) && is_array( $fields['data'] ) ? array_column( $fields['data'], 'slug' ) : array();
+		$values = array();
+
+		foreach ( $slugs as $slug ) {
+			if ( ! array_key_exists( $slug, $post_data ) ) {
+				continue;
+			}
+			$value = $post_data[ $slug ];
+			if ( is_array( $value ) ) {
+				$value = array_values(
+					array_filter(
+						array_map( 'sanitize_text_field', array_filter( $value, 'is_string' ) ),
+						'strlen'
+					)
+				);
+			} elseif ( is_string( $value ) ) {
+				$value = sanitize_textarea_field( $value );
+			} else {
+				continue;
+			}
+			$values[ $slug ] = $value;
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Adds and removes the contact's lists, touching only manageable lists.
+	 *
+	 * @param array $settings   Preference settings.
+	 * @param int   $contact_id Contact ID.
+	 * @param array $post_data  Parsed form data; `mrm_list` holds the checked list IDs.
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function sync_lists( $settings, $contact_id, $post_data ) {
+		$manageable = array_column( PreferenceCenter::get_manageable_lists( $settings ), 'id' );
+		if ( empty( $manageable ) ) {
+			return;
+		}
+
+		$posted  = isset( $post_data['mrm_list'] ) && is_array( $post_data['mrm_list'] ) ? array_map( 'intval', $post_data['mrm_list'] ) : array();
+		$chosen  = array_values( array_intersect( $manageable, $posted ) );
+		$current = PreferenceCenter::get_contact_list_ids( $contact_id );
+
+		$to_remove = array_values( array_intersect( array_diff( $manageable, $chosen ), $current ) );
+		$to_add    = array_values( array_diff( $chosen, $current ) );
+
+		if ( ! empty( $to_remove ) ) {
+			ContactGroupPivotModel::delete_groups_to_contact( $contact_id, $to_remove );
+		}
+		if ( ! empty( $to_add ) ) {
+			ContactGroupModel::set_lists_to_contact( $to_add, $contact_id );
+		}
 	}
 }

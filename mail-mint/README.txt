@@ -3,9 +3,9 @@ Contributors: coderexltd, getwpfunnels, coderexco
 Donate link: https://getwpfunnels.com/
 Tags: woocommerce emails, email automation, email marketing, AI, email, newsletter 
 Requires at least: 5.8
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag:  1.32.4
+Stable tag:  1.32.5
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -585,6 +585,27 @@ No! The AI Assistant at Mail Mint will not push anything live or change anything
 10. Visual Automation Workflow
 
 == Changelog ==
+= 1.32.5 (2026-12-17) =
+* New: Advanced segment builder with AND/OR groups, nesting, and operators. (Pro)
+* New: Use saved segments in campaigns, automations, and exclusions. (Pro)
+* New: WooCommerce purchase, abandoned cart, browse tracking, and customer behavior segments. (Pro)
+* New: WPFunnels, Creator LMS, LearnDash, MemberPress, and other integration-based segment conditions. (Pro)
+* New: RFM scoring, email engagement tiers, and customer purchase predictions. (Pro)
+* New: AI-powered segment creation and ready-made segment templates. (Pro)
+* New: Automation triggers, conditions, and recipes, including Left Segment. (Pro)
+* New: Product review tracking and Review Request merge tag. (Pro)
+* New: Custom event tracking via PHP and REST API.
+* New: Choose which WooCommerce order statuses count as purchases.
+* New: Elementor forms can save submission page information. (Pro)
+* Improvement: Unified segment engine for consistent counts across campaigns, exports, and automations. (Pro)
+* Improvement: Campaign error handling and recipient validation.
+* Improvement: Redesigned AI Assistant with a resizable, full-height side panel.
+* Improvement: WPML compatibility for LearnDash automation conditions. (Pro)
+* Fix: Segment matching and custom field condition issues. (Pro)
+* Fix: Automation cancellation and waiting-step handling. (Pro)
+* Fix: AI Assistant issues with automation recipes and contact removal.
+* Fix: Automation emails with an empty body no longer cause errors on PHP 8. (Pro)
+
 = 1.32.4 (2026-12-08) =
 * Fix: EDD segmentation table creation synchronization issue
 

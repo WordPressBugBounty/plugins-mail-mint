@@ -10,6 +10,8 @@
 
 namespace Mint\MRM\Internal\AbandonedCart\Scheduler;
 
+use Mint\MRM\Internal\AbandonedCart\Helper\CartLines;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -68,6 +70,8 @@ class CartGroupJanitor {
 	 */
 	public function __construct() {
 		add_action( self::HOOK, array( $this, 'purge_orphan_groups' ) );
+		// The same daily run clears the lines of deleted carts (spec 0007).
+		add_action( self::HOOK, array( CartLines::class, 'purge_orphans' ) );
 		add_action( 'init', array( $this, 'maybe_schedule' ), 20 );
 	}
 

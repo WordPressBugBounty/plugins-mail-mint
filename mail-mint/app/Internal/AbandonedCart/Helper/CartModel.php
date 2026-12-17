@@ -278,7 +278,10 @@ class CartModel {
 		global $wpdb;
         $inserted =  $wpdb->insert( self::get_table_name(), $data ); //phpcs:ignore
 		if ( $inserted ) {
-			return $wpdb->insert_id;
+			$cart_id = $wpdb->insert_id;
+			// Always, so lines left under a reused id are cleared.
+			CartLines::replace( $cart_id, isset( $data['items'] ) ? $data['items'] : array() );
+			return $cart_id;
 		}
 		return $inserted;
 	}
@@ -299,13 +302,20 @@ class CartModel {
 		}
 
 		global $wpdb;
-		return $wpdb->update( //phpcs:ignore
+		$updated = $wpdb->update( //phpcs:ignore
 			self::get_table_name(),
 			$data,
 			array(
 				'ID' => $id,
 			)
 		);
+
+		// 0 means nothing changed in the cart row, which still leaves lines to check.
+		if ( false !== $updated && isset( $data['items'] ) ) {
+			CartLines::replace( $id, $data['items'] );
+		}
+
+		return $updated;
 	}
 	/**
 	 * Update the status of a record in the database table.

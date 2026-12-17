@@ -11,6 +11,7 @@
 namespace  MintMail\App\Internal\Automation\Action;
 
 use Mint\Mrm\Internal\Traits\Singleton;
+use MintMail\App\Internal\Automation\AutomationRuns;
 use MintMail\App\Internal\Automation\HelperFunctions;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -36,6 +37,14 @@ class AutomationAction {
 	 */
 	protected $actions = array();
 
+	/**
+	 * Steps entered per run in this request, so a step knows whether it ran the next one.
+	 *
+	 * @var int[]
+	 * @since 1.33.0
+	 */
+	private static $entered = array();
+
 
 	/**
 	 * Constructor.
@@ -58,13 +67,21 @@ class AutomationAction {
 	 * @since  1.0.0
 	 */
 	public function init( $action = '', $data = array() ) {
+		$identifier                   = isset( $data['identifier'] ) ? (string) $data['identifier'] : '';
+		$before                       = isset( self::$entered[ $identifier ] ) ? self::$entered[ $identifier ] + 1 : 1;
+		self::$entered[ $identifier ] = $before;
+
 		$class_name = 'MintMail\\App\\Internal\\Automation\\Action\\' . ucfirst( $action );
 		if ( isset( $this->actions[ $action ] ) && class_exists( $class_name ) ) {
 			$class_name::get_instance()->process( $data );
-			return;
+		} else {
+			$this->skip_unavailable_action( $data );
 		}
 
-		$this->skip_unavailable_action( $data );
+		// A step that ran the next one left that to decide. Otherwise the path may be over here (spec 0011).
+		if ( self::$entered[ $identifier ] === $before && isset( $data['automation_id'], $data['step_id'] ) ) {
+			AutomationRuns::settle( $data['automation_id'], $identifier, $data['step_id'] );
+		}
 	}
 
 	/**

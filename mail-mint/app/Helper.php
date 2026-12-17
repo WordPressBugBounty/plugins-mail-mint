@@ -131,19 +131,20 @@ class Helper {
 	/**
 	 * Verifies an HMAC tracking signature.
 	 *
-	 * Returns true when the signature matches OR when no signature is present
-	 * (backward-compatible grace period for existing inbox links that were
-	 * generated before this security improvement was added).
+	 * Returns true only when a signature is present and matches. Unsigned links from
+	 * emails sent before 1.14.0 are handled separately by the redirection handler,
+	 * which checks them against the stored email.
 	 *
 	 * @param string $email_hash The unique hash for this sent email.
 	 * @param string $target_url The destination URL being tracked.
-	 * @param string $signature  The signature from the request (may be empty for old links).
+	 * @param string $signature  The signature from the request.
 	 * @return bool
 	 * @since 1.14.0
+	 * @since 1.32.5 An empty signature no longer passes.
 	 */
 	public static function verify_tracking_signature( $email_hash, $target_url, $signature ) {
-		if ( empty( $signature ) ) {
-			return true;
+		if ( empty( $signature ) || ! is_string( $signature ) ) {
+			return false;
 		}
 		$expected = self::generate_tracking_signature( $email_hash, $target_url );
 		return hash_equals( $expected, $signature );

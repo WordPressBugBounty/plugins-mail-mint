@@ -77,7 +77,6 @@ class DatabaseMigrator {
 	 */
 	public function init() {
 		add_action( 'mail_mint_run_update_callback', array( $this, 'run_update_callback' ), 10, 2 );
-		add_action( 'mail_mint_sync_wc_customers', array( $this, 'sync_wc_customers_batch' ), 10, 1 );
 		add_action( 'mail_mint_sync_edd_customers', array( $this, 'sync_edd_customers_batch' ), 10, 1 );
 		add_action( 'mailmint_dedupe_broadcast_email_meta', array( $this, 'mm_update_1163_dedupe_broadcast_email_meta' ) );
 		add_action( 'init', array( $this, 'maybe_schedule_broadcast_email_meta_dedupe' ), 20 );
@@ -119,6 +118,33 @@ class DatabaseMigrator {
 			'1.18.0' => array(
 				'mm_update_1180_create_abandoned_cart_tables',
 			),
+			'1.19.0' => array(
+				'mm_update_1190_create_wc_order_index_tables',
+			),
+			'1.20.0' => array(
+				'mm_update_1200_add_wc_customer_refund_and_coupon_totals',
+			),
+			'1.21.0' => array(
+				'mm_update_1210_add_wc_order_places',
+			),
+			'1.22.0' => array(
+				'mm_update_1220_create_abandoned_cart_lines_table',
+			),
+			'1.23.0' => array(
+				'mm_update_1230_create_automation_runs',
+			),
+			'1.24.0' => array(
+				'mm_update_1240_create_rfm_scores',
+			),
+			'1.25.0' => array(
+				'mm_update_1250_create_engagement_tiers',
+			),
+			'1.26.0' => array(
+				'mm_update_1260_create_predictions',
+			),
+			'1.27.0' => array(
+				'mm_update_1270_create_events_tables',
+			),
 		);
 
 		$this->current_db_version = get_option( 'mail_mint_db_version', null );
@@ -128,6 +154,7 @@ class DatabaseMigrator {
 			$this->maybe_create_abandoned_cart_tables();
 			$this->maybe_create_wc_customers_table();
 			$this->maybe_create_edd_customers_table();
+			$this->maybe_create_wc_order_index_tables();
 			// Must follow the table check above — it has nothing to alter until the
 			// tables exist.
 			$this->maybe_upgrade_abandoned_cart_columns();
@@ -684,7 +711,7 @@ class DatabaseMigrator {
 	 * at activation — so on a fresh install the gate compares 1.14.0 against itself and never opens.
 	 * Every site installed fresh since then has run without the table, silently emptying the WooCommerce
 	 * segmentation filters and the Pro WooCommerce automation conditions, and erroring on every order
-	 * status change through Hooks::sync_woo_order().
+	 * order change through the order index (OrderIndexHooks).
 	 *
 	 * Registering WCCustomerSchema in Model::get_tables() fixes new activations; this guard is what
 	 * repairs the installs that already missed it. Deliberately not version gated, and deliberately not
@@ -921,6 +948,165 @@ class DatabaseMigrator {
 	 */
 	private function mm_update_1180_create_abandoned_cart_tables() {
 		( new \Mint\MRM\DataBase\Tables\AbandonedCartSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the WooCommerce order index tables.
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1190_create_wc_order_index_tables() {
+		( new \Mint\MRM\DataBase\Tables\WCOrderIndexSchema() )->get_sql();
+	}
+
+	/**
+	 * Add the billing and shipping place columns of the order index. `dbDelta` only adds what is
+	 * missing, so running it twice is safe.
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1210_add_wc_order_places() {
+		( new \Mint\MRM\DataBase\Tables\WCOrderIndexSchema() )->get_sql();
+		\Mint\MRM\Internal\Commerce\OrderIndexBuilder::request_fill();
+	}
+
+	/**
+	 * Create the abandoned cart lines table (spec 0007).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1220_create_abandoned_cart_lines_table() {
+		( new \Mint\MRM\DataBase\Tables\AbandonedCartLinesSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the engagement tiers table (spec 0017).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1250_create_engagement_tiers() {
+		( new \Mint\MRM\DataBase\Tables\EngagementTiersSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the predictions table (spec 0018).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1260_create_predictions() {
+		( new \Mint\MRM\DataBase\Tables\PredictionsSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the custom events tables (spec 0020).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1270_create_events_tables() {
+		( new \Mint\MRM\DataBase\Tables\EventsSchema() )->get_sql();
+		( new \Mint\MRM\DataBase\Tables\EventPropertiesSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the RFM scores table (spec 0016).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1240_create_rfm_scores() {
+		( new \Mint\MRM\DataBase\Tables\RfmScoresSchema() )->get_sql();
+	}
+
+	/**
+	 * Create the automation runs table and let the automation log hold a full email (spec 0011).
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1230_create_automation_runs() {
+		global $wpdb;
+
+		( new \Mint\MRM\DataBase\Tables\AutomationRunsSchema() )->get_sql();
+
+		$log    = $wpdb->prefix . \Mint\MRM\DataBase\Tables\AutomationLogSchema::$table_name;
+		$column = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$log} LIKE %s", 'email' ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		if ( $column && false !== stripos( $column->Type, 'varchar(50)' ) ) {
+			$wpdb->query( "ALTER TABLE {$log} MODIFY `email` VARCHAR(190) NULL" ); // phpcs:ignore WordPress.DB.PreparedSQL
+		}
+	}
+
+	/**
+	 * Add the refunded total and the coupon order count to each customer's totals, then fill them.
+	 *
+	 * Columns only, and only when missing, so running it twice is safe. The totals pass that fills
+	 * them reads the order index, not WooCommerce, and runs in the background.
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function mm_update_1200_add_wc_customer_refund_and_coupon_totals() {
+		global $wpdb;
+
+		$table = $wpdb->prefix . \Mint\MRM\DataBase\Tables\WCCustomerSchema::$table_name;
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+			return;
+		}
+
+		$existing = $wpdb->get_col( "SHOW COLUMNS FROM {$table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		if ( ! in_array( 'refunded_total', $existing, true ) ) {
+			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN `refunded_total` DOUBLE NOT NULL DEFAULT 0" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		if ( ! in_array( 'coupon_order_count', $existing, true ) ) {
+			$wpdb->query( "ALTER TABLE {$table} ADD COLUMN `coupon_order_count` INT(7) NOT NULL DEFAULT 0" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+
+		\Mint\MRM\Internal\Commerce\CustomerTotals::forget_columns();
+		\Mint\MRM\Internal\Commerce\OrderIndexBuilder::recompute_all();
+	}
+
+	/**
+	 * Ensure the WooCommerce order index tables exist.
+	 *
+	 * Self healing, like maybe_create_wc_customers_table(): not tied to a version and not to
+	 * WooCommerce being active, so a site that installs WooCommerce later has the tables.
+	 * A no-op once both exist, short-circuited by an option.
+	 *
+	 * @return void
+	 * @since 1.33.0
+	 */
+	private function maybe_create_wc_order_index_tables() {
+		if ( 'yes' === get_option( '_mrm_wc_order_index_tables_ready' ) ) {
+			return;
+		}
+
+		global $wpdb;
+
+		$tables = array(
+			$wpdb->prefix . \Mint\MRM\DataBase\Tables\WCOrderIndexSchema::$table_name,
+			$wpdb->prefix . \Mint\MRM\DataBase\Tables\WCOrderIndexSchema::$lines_table_name,
+		);
+		$exist  = function () use ( $wpdb, $tables ) {
+			foreach ( $tables as $table ) {
+				if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+					return false;
+				}
+			}
+			return true;
+		};
+
+		if ( ! $exist() ) {
+			( new \Mint\MRM\DataBase\Tables\WCOrderIndexSchema() )->get_sql();
+		}
+
+		if ( $exist() ) {
+			update_option( '_mrm_wc_order_index_tables_ready', 'yes', false );
+		}
 	}
 
 	private function add_unique_key_to_contact_meta() {
@@ -1725,223 +1911,13 @@ class DatabaseMigrator {
 	}
 
 	/**
-	 * Sync WooCommerce customer data into the mint_wc_customers table in batches.
-	 *
-	 * Triggered on demand via the REST API. Creates the table if missing, truncates
-	 * on the first batch (offset 0), then processes orders in batches of 200 and
-	 * schedules the next batch via Action Scheduler until all orders are processed.
-	 *
-	 * @param array $args Associative array with 'offset' key for batch pagination.
-	 *
-	 * @return void
-	 *
-	 * @since 1.14.0
-	 */
-	public function sync_wc_customers_batch( $args = array() ) {
-		if ( ! MrmCommon::is_wc_active() ) {
-			return;
-		}
-
-		global $wpdb;
-		$new_table_name = $wpdb->prefix . \Mint\MRM\DataBase\Tables\WCCustomerSchema::$table_name;
-
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $new_table_name ) ) !== $new_table_name ) {
-			( new \Mint\MRM\DataBase\Tables\WCCustomerSchema() )->get_sql();
-
-			// Without the table there is nothing to write into, and TRUNCATE below would
-			// error. Bail instead of processing the whole order history into a void.
-			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $new_table_name ) ) !== $new_table_name ) {
-				self::cleanup_sync_wc_customers_actions();
-				return;
-			}
-		}
-
-		$batch_size     = 200;
-		// Action Scheduler passes args positionally (array_values), so the offset arrives as a bare int.
-		$offset         = is_array( $args ) ? ( isset( $args['offset'] ) ? (int) $args['offset'] : 0 ) : (int) $args;
-		$valid_statuses = array( 'wc-completed', 'wc-processing', 'wc-on-hold' );
-
-		if ( 0 === $offset ) {
-			$wpdb->query( "TRUNCATE TABLE $new_table_name" ); //phpcs:ignore
-		}
-
-		$orders = wc_get_orders(
-			array(
-				'limit'  => $batch_size,
-				'offset' => $offset,
-				'status' => $valid_statuses,
-			)
-		);
-
-		if ( ! empty( $orders ) ) {
-			foreach ( $orders as $order ) {
-				if ( $order instanceof \WC_Order_Refund ) {
-					continue;
-				}
-
-				$customer      = Helper::getDbCustomerFromOrder( $order );
-				$email_address = $customer->email;
-				$order_date    = $order->get_date_created()->format( 'Y-m-d H:i:s' );
-				$total_value   = $order->get_total();
-				$items         = $order->get_items();
-
-				$existing_data = $wpdb->get_row(
-					$wpdb->prepare( "SELECT * FROM $new_table_name WHERE email_address = %s", $email_address ), //phpcs:ignore
-					ARRAY_A
-				);
-
-				if ( $existing_data ) {
-					$existing_data['l_order_date'] = max( $existing_data['l_order_date'], $order_date );
-					$existing_data['f_order_date'] = min( $existing_data['f_order_date'], $order_date );
-
-					if ( $order->get_parent_id() == 0 ) {
-						$existing_data['total_order_count'] += 1;
-					}
-
-					$existing_data['total_order_value'] += $total_value;
-
-					$existing_products = json_decode( $existing_data['purchased_products'], true );
-					$existing_cats     = json_decode( $existing_data['purchased_products_cats'], true );
-					$existing_tags     = json_decode( $existing_data['purchased_products_tags'], true );
-					$existing_coupons  = json_decode( $existing_data['used_coupons'], true );
-
-					foreach ( $items as $item ) {
-						$product = $item->get_product();
-						if ( $product ) {
-							$existing_products[] = $product->get_id();
-							$product_cats        = wp_get_post_terms( $product->get_id(), 'product_cat', array( 'fields' => 'ids' ) );
-							$product_tags        = wp_get_post_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) );
-							$existing_cats       = array_merge( $existing_cats, $product_cats );
-							$existing_tags       = array_merge( $existing_tags, $product_tags );
-						}
-					}
-
-					$existing_coupons = array_merge( $existing_coupons, $order->get_coupon_codes() );
-
-					$existing_data['purchased_products']      = array_values( array_unique( $existing_products ) );
-					$existing_data['purchased_products_cats'] = array_values( array_unique( $existing_cats ) );
-					$existing_data['purchased_products_tags'] = array_values( array_unique( $existing_tags ) );
-					$existing_data['used_coupons']            = array_values( array_unique( $existing_coupons ) );
-
-					if ( $existing_data['total_order_count'] > 0 ) {
-						$existing_data['aov'] = number_format( (float) ( $existing_data['total_order_value'] / $existing_data['total_order_count'] ), wc_get_price_decimals(), wc_get_price_decimal_separator(), wc_get_price_thousand_separator() );
-					} else {
-						$existing_data['aov'] = number_format( 0.0, wc_get_price_decimals(), wc_get_price_decimal_separator(), wc_get_price_thousand_separator() );
-					}
-
-					if ( $existing_data['total_order_count'] > 0 ) {
-						$wpdb->update(
-							$new_table_name,
-							array(
-								'l_order_date'            => $existing_data['l_order_date'],
-								'f_order_date'            => $existing_data['f_order_date'],
-								'total_order_count'       => $existing_data['total_order_count'],
-								'total_order_value'       => $existing_data['total_order_value'],
-								'aov'                     => $existing_data['aov'],
-								'purchased_products'      => wp_json_encode( $existing_data['purchased_products'] ),
-								'purchased_products_cats' => wp_json_encode( $existing_data['purchased_products_cats'] ),
-								'purchased_products_tags' => wp_json_encode( $existing_data['purchased_products_tags'] ),
-								'used_coupons'            => wp_json_encode( $existing_data['used_coupons'] ),
-							),
-							array( 'email_address' => $email_address )
-						);
-					}
-				} else {
-					$purchased_products      = array();
-					$purchased_products_cats = array();
-					$purchased_products_tags = array();
-
-					foreach ( $items as $item ) {
-						$product = $item->get_product();
-						if ( $product ) {
-							$purchased_products[]    = $product->get_id();
-							$product_cats            = wp_get_post_terms( $product->get_id(), 'product_cat', array( 'fields' => 'ids' ) );
-							$product_tags            = wp_get_post_terms( $product->get_id(), 'product_tag', array( 'fields' => 'ids' ) );
-							$purchased_products_cats = array_merge( $purchased_products_cats, $product_cats );
-							$purchased_products_tags = array_merge( $purchased_products_tags, $product_tags );
-						}
-					}
-
-					$used_coupons = $order->get_coupon_codes();
-					$aov          = ( $order->get_parent_id() == 0 )
-						? number_format( (float) $total_value, wc_get_price_decimals(), wc_get_price_decimal_separator(), wc_get_price_thousand_separator() )
-						: number_format( 0.0, wc_get_price_decimals(), wc_get_price_decimal_separator(), wc_get_price_thousand_separator() );
-
-					if ( $order->get_parent_id() == 0 ) {
-						$wpdb->insert(
-							$new_table_name,
-							array(
-								'email_address'           => $email_address,
-								'l_order_date'            => $order_date,
-								'f_order_date'            => $order_date,
-								'total_order_count'       => 1,
-								'total_order_value'       => $total_value,
-								'aov'                     => $aov,
-								'purchased_products'      => wp_json_encode( array_values( array_unique( $purchased_products ) ) ),
-								'purchased_products_cats' => wp_json_encode( array_values( array_unique( $purchased_products_cats ) ) ),
-								'purchased_products_tags' => wp_json_encode( array_values( array_unique( $purchased_products_tags ) ) ),
-								'used_coupons'            => wp_json_encode( array_values( array_unique( $used_coupons ) ) ),
-							)
-						);
-					}
-				}
-			}
-
-			// Only schedule the next batch if we got a full batch — a partial result means this was the last one.
-			if ( count( $orders ) >= $batch_size ) {
-				$next_offset = $offset + $batch_size;
-				as_schedule_single_action(
-					time() + 60,
-					'mail_mint_sync_wc_customers',
-					array( 'offset' => $next_offset ),
-					'mail-mint-wc-sync'
-				);
-			} else {
-				self::cleanup_sync_wc_customers_actions();
-			}
-		} else {
-			self::cleanup_sync_wc_customers_actions();
-		}
-	}
-
-	/**
-	 * Delete all pending and completed Action Scheduler entries for the WC customer sync hook.
-	 *
-	 * @return void
-	 * @since 1.14.0
-	 */
-	private static function cleanup_sync_wc_customers_actions() {
-		$store    = \ActionScheduler::store();
-		$statuses = array(
-			\ActionScheduler_Store::STATUS_PENDING,
-			\ActionScheduler_Store::STATUS_COMPLETE,
-			\ActionScheduler_Store::STATUS_FAILED,
-			\ActionScheduler_Store::STATUS_CANCELED,
-		);
-
-		foreach ( $statuses as $status ) {
-			$action_ids = $store->query_actions(
-				array(
-					'hook'     => 'mail_mint_sync_wc_customers',
-					'group'    => 'mail-mint-wc-sync',
-					'status'   => $status,
-					'per_page' => -1,
-				)
-			);
-			foreach ( $action_ids as $action_id ) {
-				$store->delete_action( $action_id );
-			}
-		}
-	}
-
-	/**
 	 * Sync Easy Digital Downloads customer data into the mint_edd_customers table in batches.
 	 *
 	 * Triggered on demand via the REST API. Creates the table if missing, truncates on the first
 	 * batch (offset 0), then processes completed EDD orders in batches of 200 and schedules the
 	 * next batch via Action Scheduler until all orders are processed.
 	 *
-	 * Mirrors sync_wc_customers_batch(). Each order contributes its download IDs to
+	 * Each order contributes its download IDs to
 	 * `purchased_downloads` and composite "<download_id>:<price_id>" keys to `purchased_price_ids`
 	 * so segments can match either a product or a specific price variation (e.g. Annual vs Lifetime).
 	 *

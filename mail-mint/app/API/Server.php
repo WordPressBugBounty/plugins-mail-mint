@@ -115,6 +115,7 @@ class Server {
 			'segments'         => 'SegmentRoute',
 			'abandoned-cart'   => 'AbandonedCartRoute',
 			'abandoned-cart-setting' => 'AbandonedCartSettingRoute',
+			'events'           => 'EventRoute',
 		);
 		$frontend_routes = array(
 			'form'               => 'FormRoute',

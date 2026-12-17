@@ -15,8 +15,10 @@ namespace Mint\App\Internal\Actions\Handlers;
 
 use MailMint\App\Helper;
 use MailMintPro\Internal\LeadMagnet\LeadMagnetDownloader;
-use Mint\MRM\DataBase\Models\EmailModel;
+use Mint\MRM\DataBase\Models\CampaignEmailBuilderModel;
 use Mint\MRM\DataBase\Models\CampaignModel;
+use Mint\MRM\DataBase\Models\EmailModel;
+use MintMail\App\Internal\Automation\HelperFunctions;
 use Mint\MRM\Internal\Optin\UnsubscribeConfirmation;
 use Mint\MRM\Utilites\Helper\Campaign;
 use MRM\Common\MrmCommon;
@@ -73,10 +75,20 @@ class RedirectionHandler {
                 if ( ! $this->is_safe_redirect_url( $target_url ) ) {
                     exit( wp_redirect( home_url() ) );
                 }
-                // Verify HMAC signature when present (old inbox links without mts are allowed through).
-                $signature = isset( $data['mts'] ) ? $data['mts'] : '';
-                if ( ! \MailMint\App\Helper::verify_tracking_signature( $hash, $target_url, $signature ) ) {
-                    exit( wp_redirect( $target_url, 302 ) );
+                $signature    = isset( $data['mts'] ) && is_string( $data['mts'] ) ? $data['mts'] : '';
+                $query_string = ! empty( $server['QUERY_STRING'] ) ? $server['QUERY_STRING'] : '';
+                $candidates   = $this->get_target_url_variants( $target_url, $query_string );
+                if ( '' !== $signature ) {
+                    // Signed link (sent by 1.14.0 or later): the signature must match, otherwise
+                    // the target was swapped. Never follow a forged target off-site.
+                    if ( ! $this->is_valid_signature( $hash, $candidates, $signature ) ) {
+                        $this->redirect_without_tracking( $target_url );
+                    }
+                } elseif ( ! $this->is_legacy_tracked_link( $email_id, $candidates ) ) {
+                    // Unsigned link: only links in emails sent before 1.14.0 lack a signature.
+                    // Accept one only when its hash belongs to a stored email that contains
+                    // the target; anything else is a crafted URL.
+                    $this->redirect_without_tracking( $target_url );
                 }
                 // tmode is baked into the URL at send time — pass it through so old emails
                 // are not retroactively affected by later compliance setting changes.
@@ -86,6 +98,167 @@ class RedirectionHandler {
                 $this->handle_default( $hash, $target_url, $email_id, $tmode );
                 break;
         }
+    }
+
+    /**
+     * Redirects without tracking to a same-site target, or to the home page.
+     *
+     * Used for click-tracking requests that cannot be trusted (missing or wrong
+     * signature). wp_validate_redirect() only allows the site's own host and hosts
+     * added through the allowed_redirect_hosts filter, so a crafted link can never
+     * send the visitor to an external site.
+     *
+     * @param string $target_url The requested target URL.
+     *
+     * @return void
+     * @since 1.32.5
+     */
+    private function redirect_without_tracking( $target_url ) {
+        exit( wp_redirect( wp_validate_redirect( $target_url, home_url() ), 302 ) ); //phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- target already validated.
+    }
+
+    /**
+     * Builds the forms a target URL may have had when its tracking link was built.
+     *
+     * The signature is made from the href as written in the email HTML (for example
+     * with &amp; between query args, or %20 in the path), while the target rebuilt
+     * from the request is entity- and percent-decoded. Every form here is derived
+     * from the requested target itself, so checking a signature against all of them
+     * cannot accept a different destination.
+     *
+     * @param string $target_url   The target URL rebuilt from the request.
+     * @param string $query_string The request query string.
+     *
+     * @return string[] Unique, non-empty target forms.
+     * @since 1.32.5
+     */
+    private function get_target_url_variants( $target_url, $query_string ) {
+        $bases = array( $target_url );
+        if ( ! empty( $query_string ) ) {
+            $bases[] = $this->get_target_url( $query_string, false );
+        }
+
+        $variants = array();
+        foreach ( $bases as $base ) {
+            if ( empty( $base ) || ! is_string( $base ) ) {
+                continue;
+            }
+            $decoded = html_entity_decode( $base, ENT_QUOTES, 'UTF-8' );
+            foreach ( array( $base, $decoded ) as $form ) {
+                $variants[] = $form;
+                // An href written with &#038; is cut at the "#" when the link is built, so
+                // the signed target ends with a bare "&" that the request no longer carries.
+                $variants[] = $form . '&';
+                $variants[] = str_replace( '&', '&amp;', $form );
+                $variants[] = str_replace( '&', '&#038;', $form );
+            }
+        }
+
+        return array_values( array_unique( $variants ) );
+    }
+
+    /**
+     * Checks a tracking signature against the possible forms of the target URL.
+     *
+     * @param string   $hash       The email hash.
+     * @param string[] $candidates Target URL forms from get_target_url_variants().
+     * @param string   $signature  The signature from the request.
+     *
+     * @return bool
+     * @since 1.32.5
+     */
+    private function is_valid_signature( $hash, $candidates, $signature ) {
+        foreach ( $candidates as $candidate ) {
+            if ( Helper::verify_tracking_signature( $hash, $candidate, $signature ) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Checks whether an unsigned target URL belongs to a legacy (pre-1.14.0) tracked email.
+     *
+     * Emails sent before 1.14.0 carry tracked links without the mts signature. Such a
+     * link is accepted only when its hash resolves to a stored broadcast email and the
+     * target URL appears in that email's stored content (campaign email body or the
+     * automation step's message).
+     *
+     * @param int|string|null $email_id   Broadcast email ID resolved from the hash.
+     * @param string[]        $candidates Target URL forms from get_target_url_variants();
+     *                                    the first one is the target that will be followed.
+     *
+     * @return bool True when the target is a link recorded for that email.
+     * @since 1.32.5
+     */
+    private function is_legacy_tracked_link( $email_id, $candidates ) {
+        if ( empty( $email_id ) ) {
+            return false;
+        }
+
+        $row = EmailModel::get_broadcast_email_row( $email_id );
+        if ( empty( $row ) ) {
+            return false;
+        }
+
+        $content = '';
+        if ( ! empty( $row['automation_id'] ) && ! empty( $row['step_id'] ) ) {
+            $step_data = HelperFunctions::get_step_data( $row['automation_id'], $row['step_id'] );
+            if ( ! empty( $step_data['settings']['message_data'] ) ) {
+                $content = maybe_serialize( $step_data['settings']['message_data'] );
+            }
+        } elseif ( ! empty( $row['email_id'] ) ) {
+            $email = CampaignEmailBuilderModel::get_email_body( $row['email_id'] );
+            if ( ! empty( $email['email_body'] ) ) {
+                $content = is_string( $email['email_body'] ) ? $email['email_body'] : maybe_serialize( $email['email_body'] );
+            }
+        }
+
+        $is_recorded = false;
+        foreach ( $candidates as $candidate ) {
+            if ( $this->content_contains_url( $content, $candidate ) ) {
+                $is_recorded = true;
+                break;
+            }
+        }
+        $target_url = isset( $candidates[0] ) ? $candidates[0] : '';
+
+        /**
+         * Filters whether an unsigned click-tracking target is a link recorded for the email.
+         *
+         * @param bool   $is_recorded Whether the target was found in the stored email.
+         * @param string $target_url  The requested target URL.
+         * @param array  $row         The broadcast email row.
+         * @since 1.32.5
+         */
+        return (bool) apply_filters( 'mail_mint_is_legacy_tracked_link', $is_recorded, $target_url, $row );
+    }
+
+    /**
+     * Checks whether stored email content contains the given URL as a whole link.
+     *
+     * The content may be HTML (entities such as &amp;) or JSON (escaped slashes), so
+     * both forms are normalised first. The URL must start and end at a link boundary so
+     * a prefix of a longer stored URL, or a URL nested inside another one, is not
+     * treated as a match.
+     *
+     * @param string $content    Stored email content.
+     * @param string $target_url The requested target URL.
+     *
+     * @return bool
+     * @since 1.32.5
+     */
+    private function content_contains_url( $content, $target_url ) {
+        if ( empty( $content ) || ! is_string( $content ) || empty( $target_url ) ) {
+            return false;
+        }
+
+        $content = str_replace( '\\/', '/', $content );
+        $content = html_entity_decode( $content, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+        $content = str_replace( '\\u0026', '&', $content );
+
+        $pattern = '~(?<=^|["\'\s>(])' . preg_quote( untrailingslashit( $target_url ), '~' ) . '/?(?=$|["\'\s<>#\\\\)\]])~i';
+        return 1 === preg_match( $pattern, $content );
     }
 
     /**
@@ -270,6 +443,11 @@ class RedirectionHandler {
         } else {
             $contact_hash = EmailModel::get_contact_id_by_hash( $hash );
             $contact_id   = isset( $contact_hash['contact_id'] ) ? $contact_hash['contact_id'] : false;
+
+            // SECURITY: a legacy token with a guessable random half must not run link-trigger actions on the contact.
+            if ( ! empty( $contact_hash ) && MrmCommon::is_guessable_email_hash( $hash, isset( $contact_hash['email_address'] ) ? $contact_hash['email_address'] : '' ) ) {
+                $contact_id = false;
+            }
             MM()->link_trigger_handler->handle_click( $data, $contact_id, $email_id );
         }
     }
@@ -278,11 +456,12 @@ class RedirectionHandler {
      * Generates the target URL using parameters from the query string.
      *
      * @param string $query_string The query string from the server request.
+     * @param bool   $decode       Whether to percent-decode the target. Default true.
      * 
      * @return string The generated target URL.
      * @since 1.2.7
      */
-    public function get_target_url( $query_string ){
+    public function get_target_url( $query_string, $decode = true ){
         if ( empty( $query_string ) ) {
             return '';
         }
@@ -303,7 +482,9 @@ class RedirectionHandler {
         }
 
         $target = substr( $params[ $target_index ], 7 );
-        $target = rawurldecode( $target );
+        if ( $decode ) {
+            $target = rawurldecode( $target );
+        }
 
         // These are Mail Mint's own tracking params — strip them so they are never
         // forwarded to the destination URL as query params.

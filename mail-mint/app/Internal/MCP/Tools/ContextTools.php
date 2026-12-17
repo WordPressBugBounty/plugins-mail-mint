@@ -631,7 +631,7 @@ class ContextTools {
 	 */
 	private static function checkUnsubscribePage(): array {
 		$pref_option = get_option( '_mrm_general_preference', array() );
-		$page_id     = ! empty( $pref_option['preference_page'] ) ? (int) $pref_option['preference_page'] : 0;
+		$page_id     = ! empty( $pref_option['preference_page_id'] ) ? (int) $pref_option['preference_page_id'] : 0;
 
 		if ( $page_id > 0 && get_post( $page_id ) ) {
 			return array(

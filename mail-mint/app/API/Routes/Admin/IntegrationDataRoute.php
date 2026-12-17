@@ -35,6 +35,7 @@ class IntegrationDataRoute extends AdminRoute {
 
 		$endpoints = array(
 			'post-types'           => 'get_post_types',
+			'posts'                => 'get_posts',
 			'tutor-courses'        => 'get_tutor_courses',
 			'tutor-lessons'        => 'get_tutor_lessons',
 			'lifter-courses'       => 'get_lifter_courses',

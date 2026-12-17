@@ -93,7 +93,10 @@ class CopilotHost extends Host {
             return null;
         }
         try {
-            $count = count( (array) \Mint\MRM\DataBase\Models\CampaignModel::get_campaign_recipients_email( $id ) );
+            $count = \Mint\MRM\Internal\Campaign\CampaignRecipients::count( \Mint\MRM\Internal\Campaign\CampaignRecipients::forCampaign( $id ) );
+            if ( is_wp_error( $count ) ) {
+                return null;
+            }
         } catch ( \Throwable $e ) {
             return null;
         }

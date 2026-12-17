@@ -298,6 +298,58 @@ class AdminAssets {
 			        'getting_started'                => SetupWizard::is_getting_started_active(),
 			        'email_settings'                 => get_option( '_mrm_email_settings', Email::default_email_settings() ),
 			        'is_wc_active'                   => $wc_active,
+			        // False while the first order sync runs: a purchased products segment row then matches nobody, and says so.
+			        'wc_order_index_ready'           => \Mint\MRM\Internal\Commerce\OrderIndexBuilder::is_complete(),
+			        // False while old orders are filled with places, shipping and attributes: those rows then match nobody.
+			        'wc_order_fill_ready'            => \Mint\MRM\Internal\Commerce\OrderIndexBuilder::is_filled(),
+			        // False with a Pro that still runs its own segment engine: the builder then keeps the old purchased products row.
+			        'segment_purchase_timeframe'     => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::purchaseTimeframeAvailable(),
+			        // False with a Pro that counts segments without their grouping: the builder then keeps its old shape.
+			        'segment_grouped_builder'        => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::groupedBuilderAvailable(),
+			        // True with a Pro that lets segments use other segments: the Segment row, exclusion and If/Else condition.
+			        'segment_membership'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::segmentRowAvailable(),
+			        // True when Pro carries the AI segment builder and its licence is active (spec 0021).
+			        'segment_ai_builder'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::aiBuilderAvailable(),
+			        // Moves forward every night, so the counts on the suggested segment cards are counted again (spec 0021).
+			        'segment_ideas_day'              => \Mint\MRM\Internal\Admin\Segmentation\SegmentIdeasRefresh::marker(),
+			        // True with a Pro that knows the purchase conditions of spec 0006 (category, tag, coupon and the rest).
+			        'purchase_filters'               => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::purchaseFiltersAvailable(),
+			        // True when abandoned cart segment rows can be offered (spec 0007): WooCommerce on and a Pro that knows them.
+			        'cart_filters'                   => $wc_active && \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::cartFiltersAvailable(),
+			        // False until every cart has its lines: product and category cart rows match nobody until then.
+			        'cart_lines_ready'               => \Mint\MRM\Internal\AbandonedCart\Scheduler\CartLinesFill::is_ready(),
+			        // True when Pro offers browsing segment rows (spec 0008), and whether Pro is recording right now.
+			        'browse_filters'                 => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::browseFiltersAvailable(),
+			        'browse_tracking_on'             => ! empty( get_option( '_mint_browse_tracking', array() )['enabled'] ),
+			        // True when WPFunnels segment rows run (spec 0009), and whether past orders have been read.
+			        'funnel_filters'                 => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::funnelFiltersAvailable(),
+			        'funnel_fill_ready'              => 'done' === ( get_option( 'mint_funnel_fill' )['status'] ?? '' ),
+			        // True when automation activity rows run (spec 0011), and whether past runs have been read.
+			        'automation_filters'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::automationFiltersAvailable(),
+			        'automation_fill_ready'          => 'done' === ( get_option( 'mint_automation_runs_fill' )['status'] ?? '' ),
+			        // True when product review segment rows run (spec 0012).
+			        'review_filters'                 => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::reviewFiltersAvailable(),
+			        // True when WooCommerce Subscriptions segment rows run (spec 0013).
+			        'subscription_filters'           => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::subscriptionFiltersAvailable(),
+			        // True when WooCommerce Memberships segment rows run (spec 0014).
+			        'membership_filters'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::membershipFiltersAvailable(),
+			        // True when RFM segment rows run (spec 0016).
+			        'rfm_filters'                    => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::rfmFiltersAvailable(),
+			        // True when engagement tier segment rows run (spec 0017).
+			        'engagement_filters'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::engagementFiltersAvailable(),
+			        // True when Mail Mint form segment rows run (spec 0019).
+			        'form_filters'                   => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::formFiltersAvailable(),
+			        'tutor_filters'                  => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::tutorFiltersAvailable() && defined( 'TUTOR_VERSION' ),
+			        'lifter_filters'                 => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::lifterFiltersAvailable() && defined( 'LLMS_VERSION' ),
+			        'memberpress_filters'            => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::memberpressFiltersAvailable() && defined( 'MEPR_VERSION' ),
+			        'learndash_filters'              => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::learndashFiltersAvailable() && defined( 'LEARNDASH_VERSION' ),
+			        'affiliatewp_filters'            => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::affiliatewpFiltersAvailable() && defined( 'AFFILIATEWP_VERSION' ),
+			        // True when the custom event segment rows run (spec 0020).
+			        'event_filters'                  => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::eventFiltersAvailable(),
+			        // True when prediction segment rows run (spec 0018).
+			        'prediction_filters'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::predictionFiltersAvailable(),
+			        // True when Creator LMS segment rows run (spec 0010).
+			        'lms_filters'                    => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::lmsFiltersAvailable(),
 			        'condition_post_types'           => MrmCommon::get_condition_post_types(),
 			        'available_integrations'         => $this->get_available_integrations(),
 			        'start_of_week'                  => get_option( 'start_of_week', 1 ),
@@ -355,6 +407,13 @@ class AdminAssets {
                     'permissions'                    => PermissionManager::get_readable_permissions(),
                     'is_wcw_active'                  => HelperFunctions::is_woocommerce_wishlist_active(),
                     'is_fluent_booking_active'       => HelperFunctions::is_fluent_booking_active(),
+                    'is_affiliatewp_active'          => HelperFunctions::is_affiliatewp_active(),
+                    'is_learndash_active'            => HelperFunctions::is_learndash_lms_active(),
+                    'is_creatorlms_active'           => HelperFunctions::is_creatorlms_active(),
+                    'is_creatorlms_pro_active'       => HelperFunctions::is_creatorlms_pro_active(),
+                    'is_edd_sl_active'               => HelperFunctions::is_edd_software_licensing_active(),
+                    // Pro: active contact data providers per tab (courses, memberships, bookings, affiliate).
+                    'contact_data_providers'         => MrmCommon::is_mailmint_pro_active() && method_exists( Mint_Pro_Helper::class, 'get_contact_data_providers' ) ? Mint_Pro_Helper::get_contact_data_providers() : null,
                     'is_mailpoet_active'             => HelperFunctions::is_mailpoet_active(),
                     'is_wc_st_active'                => MrmCommon::is_mailmint_pro_active() && MrmCommon::is_mailmint_pro_version_compatible('1.18.6') ? Mint_Pro_Helper::is_wc_shipment_tracking_active() : false,
                     'is_wc_ads_active'               => MrmCommon::is_mailmint_pro_active() && MrmCommon::is_mailmint_pro_version_compatible('1.18.6') ? Mint_Pro_Helper::is_wc_advanced_shipment_tracking_active() : false,
@@ -399,6 +458,12 @@ class AdminAssets {
 			        'admin_url'                      => get_admin_url(),
 			        'email_settings'                 => get_option( '_mrm_email_settings', Email::default_email_settings() ),
 			        'is_wc_active'                   => HelperFunctions::is_wc_active(),
+			        // True with a Pro that checks saved segments: the If/Else "Saved segment" condition.
+			        'segment_membership'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::segmentRowAvailable(),
+			        // True when Pro carries the AI segment builder and its licence is active (spec 0021).
+			        'segment_ai_builder'             => \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::aiBuilderAvailable(),
+			        // Moves forward every night, so the counts on the suggested segment cards are counted again (spec 0021).
+			        'segment_ideas_day'              => \Mint\MRM\Internal\Admin\Segmentation\SegmentIdeasRefresh::marker(),
 			        'business_basic_settings'        => get_option( '_mrm_business_basic_info_setting', $default ),
 			        'business_social_settings'       => get_option( '_mrm_business_social_info_setting', array( 'socialMedia' => array() ) ),
 			        'date_format'                    => get_option( 'date_format', 'F j, Y' ),
@@ -453,6 +518,11 @@ class AdminAssets {
                     'is_wp_form_active'              => HelperFunctions::is_wp_form_active(),
                     'text_fields'                    => MrmCommon::is_mailmint_pro_active() && MrmCommon::is_mailmint_pro_version_compatible('1.17.2') ? Mint_Pro_Helper::get_text_type_fields() : false,
                     'is_fluent_booking_active'       => HelperFunctions::is_fluent_booking_active(),
+                    'is_affiliatewp_active'          => HelperFunctions::is_affiliatewp_active(),
+                    'is_learndash_active'            => HelperFunctions::is_learndash_lms_active(),
+                    'is_creatorlms_active'           => HelperFunctions::is_creatorlms_active(),
+                    'is_creatorlms_pro_active'       => HelperFunctions::is_creatorlms_pro_active(),
+                    'is_edd_sl_active'               => HelperFunctions::is_edd_software_licensing_active(),
                     'is_wc_st_active'                => MrmCommon::is_mailmint_pro_active() && MrmCommon::is_mailmint_pro_version_compatible('1.18.6') ? Mint_Pro_Helper::is_wc_shipment_tracking_active() : false,
                     'is_wc_ads_active'               => MrmCommon::is_mailmint_pro_active() && MrmCommon::is_mailmint_pro_version_compatible('1.18.6') ? Mint_Pro_Helper::is_wc_advanced_shipment_tracking_active() : false,
                     'is_wpf_active'                  => MrmCommon::is_wpfnl_active(),

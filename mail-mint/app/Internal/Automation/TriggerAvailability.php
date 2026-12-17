@@ -144,6 +144,11 @@ class TriggerAvailability {
 			'remedy' => 'Turn on cart tracking in Mail Mint → Settings → Abandoned Cart.',
 			'check'  => 'is_cart_tracking_enabled',
 		),
+		'segment_membership'        => array(
+			'label'  => 'Mail Mint Pro with segment tracking',
+			'remedy' => 'Update Mail Mint Pro to the latest version.',
+			'check'  => 'is_segment_membership_available',
+		),
 	);
 
 	/**
@@ -450,6 +455,15 @@ class TriggerAvailability {
 	 */
 	public static function is_wpf_active() {
 		return (bool) MrmCommon::is_wpfnl_active();
+	}
+
+	/**
+	 * Whether the installed Pro keeps the segment membership snapshot behind "Left Segment".
+	 *
+	 * @return bool
+	 */
+	public static function is_segment_membership_available() {
+		return \Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService::segmentRowAvailable();
 	}
 
 	/**

@@ -190,6 +190,30 @@ class MrmPrivacyExporter {
 			);
 		}
 
+		// --- Automation runs (spec 0011) ---
+		$runs = array();
+		if ( \MintMail\App\Internal\Automation\AutomationRuns::exists() ) {
+			$runs = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->prepare(
+					"SELECT auto.name AS automation_name, r.status, r.entered_at, r.ended_at
+					 FROM {$wpdb->prefix}mint_automation_runs r
+					 LEFT JOIN {$wpdb->prefix}mint_automations auto ON r.automation_id = auto.id
+					 WHERE r.email = %s
+					 ORDER BY r.entered_at DESC",
+					strtolower( trim( $email ) )
+				),
+				ARRAY_A
+			);
+		}
+		foreach ( $runs as $i => $row ) {
+			$export[] = array(
+				'group_id'    => 'mail-mint-automation-runs',
+				'group_label' => __( 'Mail Mint — Automation Runs', 'mrm' ),
+				'item_id'     => 'automation-run-' . $contact_id . '-' . $i,
+				'data'        => self::row_to_data( $row ),
+			);
+		}
+
 		// --- Abandoned carts (table may only exist when pro is active) ---
 		$carts_table = $wpdb->prefix . 'mint_abandoned_carts';
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching

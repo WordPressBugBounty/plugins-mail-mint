@@ -872,6 +872,10 @@ class CartCommon {
 			}
 
 			$product = wc_get_product( $value['product_id'] );
+			// The product may have been deleted since the cart was saved.
+			if ( ! $product ) {
+				continue;
+			}
 
 			$names[ $product->get_id() ] = $product->get_name();
 		}

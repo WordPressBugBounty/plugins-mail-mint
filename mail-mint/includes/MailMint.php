@@ -241,6 +241,11 @@ class MailMint {
 		if ( file_exists( plugin_dir_path( dirname( __FILE__ ) ) . 'includes/Contacts/MailMintContacts.php' ) ) {
 			require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/Contacts/MailMintContacts.php';
 		}
+
+		// Require the custom events function (spec 0020).
+		if ( file_exists( plugin_dir_path( dirname( __FILE__ ) ) . 'includes/Events/MailMintEvents.php' ) ) {
+			require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/Events/MailMintEvents.php';
+		}
 	}
 
 	/**

@@ -11,6 +11,7 @@ use Mint\MRM\DataBase\Models\ContactModel;
 use Mint\Mrm\Internal\Traits\Singleton;
 use MintMail\App\Internal\Automation\HelperFunctions;
 use Mint\MRM\DataBase\Models\ContactGroupPivotModel;
+use Mint\MRM\DataBase\Models\EventModel;
 
 /**
  * WordPress triggers
@@ -36,6 +37,8 @@ class MintFormTriggers {
 	public function init() {
 		add_action( 'mailmint_after_form_submit', array( $this, 'mrm_after_form_submission' ), 10, 3 );
 		add_action( 'mint_after_contact_creation', array( $this, 'mint_process_after_contact_creation' ), 10, 1 );
+		add_action( 'mailmint_event_recorded', array( $this, 'mint_queue_event_trigger' ), 10, 5 );
+		add_action( 'mailmint_fire_event_trigger', array( $this, 'mint_fire_event_trigger' ), 10, 1 );
 	}
 
 
@@ -63,6 +66,32 @@ class MintFormTriggers {
 			$form_id          = $step_data['settings']['mailmint_form_settings']['form_id'];
 			$settings_form_id = is_array($form_id) && isset($form_id['value']) ? (int)$form_id['value'] : (int)$form_id;
 			return $data['data']['form_id'] == $settings_form_id; //phpcs:ignore
+		}
+
+		// Custom event: the event name and one property must match. It starts on every matching event,
+		// so the "already in this automation" rule is not used.
+		if ( 'mint_custom_event' === $trigger_name ) {
+			$settings = isset( $step_data['settings']['custom_event_settings'] ) ? $step_data['settings']['custom_event_settings'] : array();
+			$wanted   = isset( $settings['event_name'] ) ? trim( (string) $settings['event_name'] ) : '';
+			if ( '' !== $wanted && ( ! isset( $data['data']['event_name'] ) || $wanted !== $data['data']['event_name'] ) ) {
+				return false;
+			}
+
+			$key = isset( $settings['property_key'] ) ? trim( (string) $settings['property_key'] ) : '';
+			if ( '' !== $key ) {
+				$properties = isset( $data['data']['properties'] ) && is_array( $data['data']['properties'] ) ? $data['data']['properties'] : array();
+				if ( ! array_key_exists( $key, $properties ) ) {
+					return false;
+				}
+				$value = $properties[ $key ];
+				if ( is_bool( $value ) ) {
+					$value = $value ? 'true' : 'false';
+				}
+				$expected = isset( $settings['property_value'] ) ? trim( (string) $settings['property_value'] ) : '';
+				return (string) $value === $expected;
+			}
+
+			return true;
 		}
 
 		// Validate Create Contact trigger settings
@@ -150,5 +179,74 @@ class MintFormTriggers {
 		 */
 		do_action( MINT_TRIGGER_AUTOMATION, $data );
 	}
-}
 
+	/**
+	 * Queue the custom event trigger for a live event.
+	 *
+	 * Only events that happened in the last 5 minutes start automations, so importing old events does
+	 * not start a flood. The work goes to Action Scheduler so no automation step runs inside the caller's
+	 * request. Nothing is queued when no automation listens for custom events.
+	 *
+	 * @param int    $event_id    Event id.
+	 * @param int    $contact_id  Contact id.
+	 * @param string $name        Event name.
+	 * @param array  $properties  Typed properties.
+	 * @param string $occurred_at ISO 8601 time in GMT.
+	 * @return void
+	 * @since 1.33.0
+	 */
+	public function mint_queue_event_trigger( $event_id, $contact_id, $name, $properties, $occurred_at ) {
+		if ( time() - strtotime( $occurred_at ) > 300 || ! function_exists( 'as_enqueue_async_action' ) ) {
+			return;
+		}
+
+		$automations = HelperFunctions::get_all_automations_by_tigger( 'mint_custom_event' );
+		if ( empty( $automations ) ) {
+			return;
+		}
+
+		as_enqueue_async_action( 'mailmint_fire_event_trigger', array( (int) $event_id ), 'mail-mint' );
+	}
+
+	/**
+	 * Start the automations that listen for this event.
+	 *
+	 * @param int $event_id Event id.
+	 * @return void
+	 * @since 1.33.0
+	 */
+	public function mint_fire_event_trigger( $event_id ) {
+		$event = EventModel::get( (int) $event_id );
+		if ( empty( $event ) ) {
+			return;
+		}
+
+		$contact = ContactModel::get( (int) $event['contact_id'] );
+		if ( empty( $contact['email'] ) ) {
+			return;
+		}
+
+		$properties = array();
+		foreach ( $event['properties'] as $property ) {
+			$properties[ $property['key'] ] = $property['value'];
+		}
+
+		do_action(
+			MINT_TRIGGER_AUTOMATION,
+			array(
+				'connector_name' => $this->connector_name,
+				'trigger_name'   => 'mint_custom_event',
+				'data'           => array(
+					'user_email'     => $contact['email'],
+					'first_name'     => isset( $contact['first_name'] ) ? $contact['first_name'] : '',
+					'last_name'      => isset( $contact['last_name'] ) ? $contact['last_name'] : '',
+					'contact_status' => isset( $contact['status'] ) ? $contact['status'] : '',
+					'event_id'       => (int) $event['id'],
+					'event_name'     => $event['name'],
+					'properties'     => $properties,
+					'occurred_at'    => $event['occurred_at'],
+				),
+			)
+		);
+	}
+}

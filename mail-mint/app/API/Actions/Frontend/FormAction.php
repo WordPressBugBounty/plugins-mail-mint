@@ -93,6 +93,12 @@ class FormAction implements Action {
 		if ( !$form_id ) {
 			return $response;
 		}
+
+		// Only a form that exists and is not a draft may take submissions.
+		$form = FormModel::get( $form_id );
+		if ( ! self::is_form_accepting_submissions( $form ) ) {
+			return $response;
+		}
 		/**
 		 * Recaptch Add.
 		 */
@@ -156,12 +162,11 @@ class FormAction implements Action {
 			'status'     => MrmCommon::is_double_optin_enable() ? 'pending' : 'subscribed',
 		);
 
-		$get_group_id = FormModel::get( $form_id );
-		$group_ids    = self::decode_group_ids( isset( $get_group_id['group_ids'] ) ? $get_group_id['group_ids'] : '' );
-		$group_tag    = isset( $group_ids['tags'] ) ? $group_ids['tags'] : array();
-		$group_list   = isset( $group_ids['lists'] ) ? $group_ids['lists'] : array();
-		$group_data   = array_merge( $group_tag, $group_list );
-		$ids          = array();
+		$group_ids  = self::decode_group_ids( isset( $form['group_ids'] ) ? $form['group_ids'] : '' );
+		$group_tag  = isset( $group_ids['tags'] ) ? $group_ids['tags'] : array();
+		$group_list = isset( $group_ids['lists'] ) ? $group_ids['lists'] : array();
+		$group_data = array_merge( $group_tag, $group_list );
+		$ids        = array();
 		foreach ( $group_data as $id ) {
 			$ids[] = $id['id'];
 		}
@@ -362,27 +367,92 @@ class FormAction implements Action {
 	 * @since 1.5.0
 	 */
 	public function update_contact_data( $contact_data, $contact_id, $form_data, $form_id, $ids ) {
-		$first_name = !empty( $contact_data['first_name'] ) ? $contact_data['first_name'] : '';
-		$last_name  = !empty( $contact_data['last_name'] ) ? $contact_data['last_name'] : '';
-		$status     = !empty( $contact_data['status'] ) ? $contact_data['status'] : '';
-		if ( 'unsubscribed' === $status ) {
-			$status = MrmCommon::is_double_optin_enable() ? 'pending' : 'subscribed';
-			/**
-			 * Send Double Optin Email
-			 */
-			MessageController::get_instance()->send_double_opt_in( $contact_id );
-		}
-		$meta_fields         = !empty( $contact_data['meta_fields'] ) ? $contact_data['meta_fields'] : array();
-		$args['first_name']  = !empty( $form_data['first_name'] ) ? $form_data['first_name'] : $first_name;
-		$args['last_name']   = !empty( $form_data['last_name'] ) ? $form_data['last_name'] : $last_name;
-		$args['status']      = $status;
-		$args['meta_fields'] = !empty( $form_data['meta_fields'] ) ? $form_data['meta_fields'] : $meta_fields;
+		$status = ! empty( $contact_data['status'] ) ? $contact_data['status'] : '';
 
-		ContactModel::update( $args, $contact_id );
+		// The public endpoint only proves that the visitor knows an email address, so a
+		// submission for an existing contact never changes their stored name or custom
+		// fields, unless the visitor is logged in as that contact.
+		$args     = array();
+		$new_meta = array();
+		if ( self::current_user_owns_email( isset( $contact_data['email'] ) ? $contact_data['email'] : '' ) ) {
+			foreach ( array( 'first_name', 'last_name' ) as $field ) {
+				if ( ! empty( $form_data[ $field ] ) ) {
+					$args[ $field ] = $form_data[ $field ];
+				}
+			}
+			$new_meta = ! empty( $form_data['meta_fields'] ) && is_array( $form_data['meta_fields'] ) ? $form_data['meta_fields'] : array();
+		}
+
+		// An unsubscribed contact's status is never changed here. They are sent a
+		// confirmation link instead, and are re-subscribed only when they click it.
+		if ( ! empty( $args ) ) {
+			ContactModel::update( $args, $contact_id );
+		}
 		ContactModel::insert_form_submission( $contact_id, $form_id );
-		ContactModel::update_meta_fields( $contact_id, $args );
+		if ( ! empty( $new_meta ) ) {
+			ContactModel::update_meta_fields( $contact_id, array( 'meta_fields' => $new_meta ) );
+		}
 		ContactGroupModel::set_tags_to_contact( $ids, $contact_id );
 		ContactGroupModel::set_lists_to_contact( $ids, $contact_id );
+
+		if ( 'unsubscribed' === $status ) {
+			self::send_resubscribe_confirmation( $contact_id );
+		}
+	}
+
+	/**
+	 * Check that a form exists and may take submissions.
+	 *
+	 * Uses the same rule as the form shortcode and block, which show every form
+	 * that is not a draft.
+	 *
+	 * @param array|null $form Form row from FormModel::get().
+	 * @return bool
+	 * @since 1.32.5
+	 */
+	private static function is_form_accepting_submissions( $form ) {
+		if ( empty( $form ) || ! is_array( $form ) || empty( $form['id'] ) ) {
+			return false;
+		}
+
+		return ! isset( $form['status'] ) || 'draft' !== $form['status'];
+	}
+
+	/**
+	 * Whether the logged-in user owns the given email address.
+	 *
+	 * @param string $email Contact email address.
+	 * @return bool
+	 * @since 1.32.5
+	 */
+	private static function current_user_owns_email( $email ) {
+		if ( empty( $email ) || ! is_user_logged_in() ) {
+			return false;
+		}
+		$user = wp_get_current_user();
+
+		return ! empty( $user->user_email ) && 0 === strcasecmp( $user->user_email, $email );
+	}
+
+	/**
+	 * Send an unsubscribed contact a link to confirm they want to subscribe again.
+	 *
+	 * The contact stays unsubscribed until the link is clicked. At most one email is
+	 * sent per contact a day, so the public form can't be used to flood an inbox.
+	 *
+	 * @param int $contact_id Contact ID.
+	 * @return void
+	 * @since 1.32.5
+	 */
+	private static function send_resubscribe_confirmation( $contact_id ) {
+		$throttle_key = 'mailmint_resubscribe_confirm_' . absint( $contact_id );
+		if ( get_transient( $throttle_key ) ) {
+			return;
+		}
+		$sent = MessageController::get_instance()->send_double_opt_in( $contact_id, true );
+		if ( true === $sent ) {
+			set_transient( $throttle_key, 1, DAY_IN_SECONDS );
+		}
 	}
 
 

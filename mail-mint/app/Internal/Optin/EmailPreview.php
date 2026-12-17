@@ -13,7 +13,7 @@ namespace Mint\MRM\Internal\Optin;
 use MailMint\App\Helper;
 use Mint\MRM\DataBase\Models\ContactModel;
 use Mint\MRM\DataBase\Models\EmailModel;
-use Mint\MRM\DataBase\Repositories\CampaignRepository;
+use Mint\MRM\Database\Repositories\CampaignRepository;
 use Mint\MRM\DataBase\Tables\AutomationStepSchema;
 use Mint\MRM\Internal\Parser\Parser;
 use MRM\Common\MrmCommon;
@@ -72,6 +72,11 @@ class EmailPreview {
 		// Get full broadcast email row (campaign_id, email_id, contact_id).
 		$broadcast_row = EmailModel::get_broadcast_email_row( $broadcast_email_id );
 		if ( empty( $broadcast_row ) ) {
+			wp_die( esc_html__( 'This preview link is no longer valid.', 'mrm' ) );
+		}
+
+		// SECURITY: legacy tokens with a guessable random half must not unlock the contact's personalised copy.
+		if ( MrmCommon::is_guessable_email_hash( $hash, $broadcast_row['email_address'] ?? '' ) ) {
 			wp_die( esc_html__( 'This preview link is no longer valid.', 'mrm' ) );
 		}
 

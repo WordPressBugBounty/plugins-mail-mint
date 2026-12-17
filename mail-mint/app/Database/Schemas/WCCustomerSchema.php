@@ -90,6 +90,8 @@ class WCCustomerSchema {
 			`purchased_products_cats` LONGTEXT NULL,
 			`purchased_products_tags` LONGTEXT NULL,
 			`used_coupons` LONGTEXT NULL,
+			`refunded_total` DOUBLE NOT NULL DEFAULT 0,
+			`coupon_order_count` INT(7) NOT NULL DEFAULT 0,
 			INDEX `email_address` (`email_address`),
 			INDEX `l_order_date` (`l_order_date`),
 			INDEX `f_order_date` (`f_order_date`),

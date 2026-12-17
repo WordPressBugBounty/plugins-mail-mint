@@ -12,6 +12,7 @@
 
 namespace Mint\MRM\Admin\API\Controllers;
 
+use Mint\MRM\Internal\Commerce\CountedStatuses;
 use Mint\MRM\DataBase\Tables\ContactGroupSchema;
 use Mint\MRM\Internal\Frontend\WooCommerceCheckoutContact;
 use Mint\MRM\Utilities\Helper\WPMLHelper;
@@ -70,12 +71,39 @@ class WCSettingController extends SettingBaseController {
 				}
 			}
 
+			// The picker's option list is sent with the settings on read. It is never stored.
+			unset( $params['countable_order_statuses'] );
+
+			// Counted order statuses: checked when sent, kept as stored when the save does not send them.
+			if ( array_key_exists( CountedStatuses::KEY, $params ) ) {
+				$counted = CountedStatuses::sanitize( $params[ CountedStatuses::KEY ] );
+				if ( is_wp_error( $counted ) ) {
+					return new \WP_REST_Response( array( 'message' => $counted->get_error_message() ), 400 );
+				}
+				$params[ CountedStatuses::KEY ] = $counted;
+			} else {
+				$stored = get_option( '_mrm_woocommerce_settings', array() );
+				if ( is_array( $stored ) && isset( $stored[ CountedStatuses::KEY ] ) ) {
+					$params[ CountedStatuses::KEY ] = $stored[ CountedStatuses::KEY ];
+				}
+			}
+
 			// Register the opt-in checkbox label with WPML String Translation so it is translatable per language (no-op without WPML).
 			if ( ! empty( $params['checkbox_label'] ) ) {
 				WPMLHelper::register_string( WooCommerceCheckoutContact::OPTIN_LABEL_STRING, $params['checkbox_label'] );
 			}
 
+			$counted_before = CountedStatuses::get();
+
 			if ( update_option( '_mrm_woocommerce_settings', $params ) ) {
+				// A different set of counted statuses changes every customer's totals.
+				$counted_after = CountedStatuses::get();
+				sort( $counted_before );
+				sort( $counted_after );
+				if ( $counted_before !== $counted_after ) {
+					\Mint\MRM\Internal\Commerce\OrderIndexBuilder::recompute_all();
+				}
+
 				/**
 				 * Fires after auto-coupon cleanup settings are successfully saved.
 				 *
@@ -110,7 +138,79 @@ class WCSettingController extends SettingBaseController {
 		$settings = $this->validate_groups( $settings );
 		update_option( '_mrm_woocommerce_settings', $settings );
 		$settings = is_array( $settings ) && ! empty( $settings ) ? $settings : $default;
+
+		// What counts as a purchase, and what the picker may offer. The second is not stored.
+		$settings[ CountedStatuses::KEY ]     = CountedStatuses::get();
+		$settings['countable_order_statuses'] = array();
+		foreach ( CountedStatuses::allowed() as $name => $label ) {
+			$settings['countable_order_statuses'][] = array(
+				'value' => $name,
+				'label' => $label,
+			);
+		}
+
 		return $this->get_success_response_data( $settings );
+	}
+
+	/**
+	 * Progress of the WooCommerce order index.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 * @since 1.33.0
+	 */
+	public function get_index_state( WP_REST_Request $request ) {
+		return $this->get_success_response_data( $this->index_state() );
+	}
+
+	/**
+	 * Rebuild the WooCommerce order index from the first order, then every customer's totals.
+	 *
+	 * Works in any state: a build that is running is cancelled and started over.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response|WP_Error
+	 * @since 1.33.0
+	 */
+	public function rebuild_index( WP_REST_Request $request ) {
+		$started = \Mint\MRM\Internal\Commerce\OrderIndexBuilder::start( true );
+
+		if ( is_wp_error( $started ) ) {
+			return new \WP_REST_Response( array( 'message' => $started->get_error_message() ), 400 );
+		}
+
+		return $this->get_success_response_data( $this->index_state() );
+	}
+
+	/**
+	 * The index state as the settings screen reads it.
+	 *
+	 * @return array
+	 * @since 1.33.0
+	 */
+	private function index_state() {
+		$state = \Mint\MRM\Internal\Commerce\OrderIndexBuilder::state();
+		$done  = (int) $state['position'];
+		$total = (int) $state['total'];
+
+		return array(
+			'wc_loaded'   => function_exists( 'wc_get_orders' ),
+			'status'      => $state['status'],
+			'done'        => $done,
+			'total'       => $total,
+			'failed'      => (int) $state['failed'],
+			// Orders placed during a build push "done" past "total".
+			'percent'     => min( 100, (int) floor( $done / max( 1, $total ) * 100 ) ),
+			'started_at'  => $state['started_at'],
+			'finished_at' => $state['finished_at'],
+			// The pass that adds places, shipping and attributes to orders indexed before 1.21.0.
+			'fill'        => array(
+				'status'  => $state['fill'],
+				'done'    => (int) $state['fill_done'],
+				'total'   => (int) $state['fill_total'],
+				'percent' => min( 100, (int) floor( (int) $state['fill_done'] / max( 1, (int) $state['fill_total'] ) * 100 ) ),
+			),
+		);
 	}
 
 	/**
@@ -121,16 +221,16 @@ class WCSettingController extends SettingBaseController {
 	 * failed CREATE back to the user, and a site whose Action Scheduler queue is stalled would
 	 * otherwise see a success message and no table.
 	 *
-	 * Then cancels any pending sync and schedules the first batch. The batch processor
-	 * (DatabaseMigrator::sync_wc_customers_batch) handles subsequent batches automatically
-	 * via Action Scheduler until all orders are processed.
+	 * Then starts a rebuild of the order index (OrderIndexBuilder), which runs in batches through
+	 * Action Scheduler and recomputes every customer's totals when it has read all orders.
 	 *
 	 * @param WP_REST_Request $request Request object.
 	 * @return WP_REST_Response|WP_Error
 	 * @since 1.14.0
 	 */
 	public function sync_customers( WP_REST_Request $request ) {
-		if ( ! MrmCommon::is_wc_active() ) {
+		// Whether WooCommerce is loaded, not whether it is in this site's list of active plugins: that list misses a network activated WooCommerce.
+		if ( ! function_exists( 'wc_get_orders' ) ) {
 			return $this->get_error_response( __( 'WooCommerce is not active.', 'mrm' ) );
 		}
 
@@ -148,15 +248,11 @@ class WCSettingController extends SettingBaseController {
 			}
 		}
 
-		// Hook only: with a group set, Action Scheduler cancels just actions whose args are exactly array().
-		as_unschedule_all_actions( 'mail_mint_sync_wc_customers' );
-
-		as_schedule_single_action(
-			time() + 5,
-			'mail_mint_sync_wc_customers',
-			array( 'offset' => 0 ),
-			'mail-mint-wc-sync'
-		);
+		// Rebuilds the order index, then every customer's totals from it. The totals keep their values until it finishes.
+		$started = \Mint\MRM\Internal\Commerce\OrderIndexBuilder::start( true );
+		if ( is_wp_error( $started ) ) {
+			return $this->get_error_response( $started->get_error_message() );
+		}
 
 		return $this->get_success_response( __( 'WooCommerce customer sync has been started. It will complete in the background.', 'mrm' ) );
 	}

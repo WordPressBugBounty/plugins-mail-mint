@@ -622,34 +622,9 @@ class CampaignTools {
      * @return int Contact count (0 if no recipients or DB error).
      */
     private static function countStoredRecipients( CampaignRepository $repo, int $campaign_id ): int {
-        global $wpdb;
+        $count = \Mint\MRM\Internal\Campaign\CampaignRecipients::count( \Mint\MRM\Internal\Campaign\CampaignRecipients::forCampaign( $campaign_id ) );
 
-        $raw        = $repo->getMeta( $campaign_id, 'recipients' );
-        $recipients = $raw ? maybe_unserialize( $raw ) : [];
-
-        if ( ! is_array( $recipients ) ) {
-            return 0;
-        }
-
-        $group_ids = array_merge(
-            array_column( (array) ( $recipients['lists'] ?? [] ), 'id' ),
-            array_column( (array) ( $recipients['tags'] ?? [] ), 'id' )
-        );
-        $group_ids = array_values( array_filter( array_map( 'intval', $group_ids ) ) );
-
-        if ( empty( $group_ids ) ) {
-            return 0;
-        }
-
-        $pivot        = $wpdb->prefix . \Mint\MRM\DataBase\Tables\ContactGroupPivotSchema::$table_name;
-        $placeholders = implode( ', ', array_fill( 0, count( $group_ids ), '%d' ) );
-
-        return (int) $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT COUNT(DISTINCT contact_id) FROM {$pivot} WHERE group_id IN ({$placeholders})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-                ...$group_ids
-            )
-        );
+        return is_wp_error( $count ) ? 0 : $count;
     }
 
     /**
@@ -941,29 +916,16 @@ class CampaignTools {
     }
 
     private static function estimateRecipients( array $recipients ): int {
-        global $wpdb;
-        if ( empty( $recipients ) ) {
-            return 0;
+        // MCP input holds plain id lists. The resolver reads rows of { id }.
+        $rows = [];
+        foreach ( [ 'lists', 'tags', 'segments', 'exclude_lists', 'exclude_tags' ] as $key ) {
+            foreach ( (array) ( $recipients[ $key ] ?? [] ) as $id ) {
+                $rows[ $key ][] = [ 'id' => (int) $id ];
+            }
         }
 
-        // Schema constant resolves to mint_contact_group_relationship — the
-        // literal 'mint_contact_group_pivot' used previously does not exist.
-        $pivot = $wpdb->prefix . \Mint\MRM\DataBase\Tables\ContactGroupPivotSchema::$table_name;
-        $ids   = array_unique( array_merge(
-            array_map( 'intval', (array) ( $recipients['tags'] ?? [] ) ),
-            array_map( 'intval', (array) ( $recipients['lists'] ?? [] ) )
-        ) );
+        $count = \Mint\MRM\Internal\Campaign\CampaignRecipients::count( $rows );
 
-        if ( empty( $ids ) ) {
-            return 0;
-        }
-
-        $placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-        return (int) $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT COUNT(DISTINCT contact_id) FROM {$pivot} WHERE group_id IN ({$placeholders})",
-                ...$ids
-            )
-        );
+        return is_wp_error( $count ) ? 0 : $count;
     }
 }

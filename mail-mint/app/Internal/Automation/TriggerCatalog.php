@@ -94,8 +94,8 @@ class TriggerCatalog {
 			),
 		),
 		'mint_add_to_segment' => array(
-			'label'        => 'Added To Segment',
-			'description'  => 'Automation will trigger when a contact is added to a specific segment.',
+			'label'        => 'Entered Segment',
+			'description'  => 'Automation will trigger when a contact starts matching a specific segment, for any reason.',
 			'category'     => 'mailmint',
 			'package'      => 'pro',
 			'requires'     => array(),
@@ -121,6 +121,13 @@ class TriggerCatalog {
 			'package'      => 'free',
 			'requires'     => array(),
 		),
+		'mint_custom_event' => array(
+			'label'        => 'Custom Event',
+			'description'  => 'Triggers automation when a custom event is recorded for a contact.',
+			'category'     => 'mailmint',
+			'package'      => 'free',
+			'requires'     => array(),
+		),
 		'mint_form_submission' => array(
 			'label'        => 'Form Submitted',
 			'description'  => 'Automation will run when a contact submits a form.',
@@ -134,6 +141,15 @@ class TriggerCatalog {
 			'category'     => 'mailmint',
 			'package'      => 'pro',
 			'requires'     => array(),
+		),
+		'mint_left_segment' => array(
+			'label'        => 'Left Segment',
+			'description'  => 'Automation will trigger when a contact stops matching a specific segment, for any reason.',
+			'category'     => 'mailmint',
+			'package'      => 'pro',
+			'requires'     => array(
+				'segment_membership',
+			),
 		),
 		'mint_list_applied' => array(
 			'label'        => 'Added To List',

@@ -14,7 +14,6 @@ namespace MRM\Common;
 use DateTime;
 use DateTimeZone;
 use MailMint\App\Helper;
-use MailMintPro\Mint\Internal\Admin\Segmentation\FilterSegmentContacts;
 use Mint\MRM\Constants;
 use Mint\MRM\DataBase\Models\ContactGroupModel;
 use Mint\MRM\DataBase\Models\ContactGroupPivotModel;
@@ -305,14 +304,15 @@ class MrmCommon {
 	 * previous behaviour of every caller.
 	 *
 	 * Note the two token families age differently. A legacy `email_hash` was
-	 * `random16 . md5( email )16` — the leading half was always random, so the whole
-	 * 32 characters were never guessable and those tokens stay valid. Only the
-	 * contact's own `hash` was fully derived from the address; ContactModel::get_by_hash()
-	 * refuses those, so unsubscribe links in already-delivered *campaign* mail (which
-	 * carry the per-send token) keep working, while contact-token links do not.
+	 * `md5( random_bytes( $id ) )16 . md5( email )16`, where `$id` (a campaign,
+	 * automation or contact id) set the number of random bytes. With 3+ bytes the
+	 * leading half is not practical to guess and those tokens stay valid; with 1 or
+	 * 2 bytes (id 1, id 2, every MCP-sent email) it is, and is_guessable_email_hash()
+	 * refuses them. The contact's own `hash` was once fully derived from the address;
+	 * ContactModel::get_by_hash() refuses those.
 	 *
 	 * SECURITY: malformed tokens are rejected before any query runs, and legacy
-	 * derived tokens are refused at the model layer.
+	 * guessable or derived tokens are refused.
 	 *
 	 * @param mixed $hash Candidate token from the request.
 	 *
@@ -324,7 +324,12 @@ class MrmCommon {
 			return 0;
 		}
 
-		$row        = EmailModel::get_contact_id_by_hash( $hash );
+		$row = EmailModel::get_contact_id_by_hash( $hash );
+
+		if ( ! empty( $row ) && self::is_guessable_email_hash( $hash, isset( $row['email_address'] ) ? $row['email_address'] : '' ) ) {
+			return 0;
+		}
+
 		$contact_id = ! empty( $row['contact_id'] ) ? (int) $row['contact_id'] : 0;
 
 		if ( ! $contact_id ) {
@@ -828,22 +833,80 @@ class MrmCommon {
 	}
 
 	/**
-	 * Returns alphanumeric hash for email
+	 * Returns a fresh per-send email token (mint_emails.email_hash).
 	 *
-	 * @param string $email email address.
-	 * @param mixed  $id  campaign or automation id.
+	 * The token is the only credential the unsubscribe, preference centre and
+	 * related links carry, so it must be unguessable. It is 128 random bits
+	 * encoded as 32 hex characters — the same length and alphabet as before, so
+	 * storage and link validation are unchanged.
 	 *
-	 * @return string
+	 * SECURITY: before 1.32.5 the token was `md5( random_bytes( $id ) )16 . md5( $email )16`,
+	 * with the campaign/automation/contact id used as the number of random bytes.
+	 * For id 1 that left 256 possible tokens per address. Neither argument is used
+	 * for randomness any more; both are kept so existing callers (including Pro)
+	 * keep working.
+	 *
+	 * @param string $email Recipient email address. Unused, kept for compatibility.
+	 * @param mixed  $id    Campaign, automation or contact id. Unused, kept for compatibility.
+	 *
+	 * @return string 32-character hex token.
 	 */
-	public static function get_rand_email_hash( $email, $id ) {
-		// $id is the random byte length for openssl_random_pseudo_bytes(), which
-		// requires a positive int. Cast defensively so a non-numeric caller value
-		// cannot raise a TypeError on PHP 8+; fall back to a sane default when the
-		// cast yields a non-positive length.
-		$length     = max( 1, (int) $id );
-		$rand_hash  = substr( md5( openssl_random_pseudo_bytes( $length ) ), -16 );
-		$email_hash = substr( md5( $email ), -16 );
-		return $rand_hash . $email_hash;
+	public static function get_rand_email_hash( $email = '', $id = 0 ) {
+		unset( $email, $id );
+		return bin2hex( self::random_bytes_compat( 16 ) );
+	}
+
+
+	/**
+	 * Whether a stored per-send email token is a legacy, guessable one.
+	 *
+	 * Legacy tokens were `last16( md5( random_bytes( $id ) ) ) . last16( md5( $email ) )`.
+	 * When `$id` was 1 or 2 the random half had only 256 or 65,536 possible values,
+	 * so anyone who knew the recipient's address could find the token online. Those
+	 * tokens are refused at lookup — no table rewrite, mirroring is_legacy_link_token().
+	 * Legacy tokens built from 3+ random bytes are not practical to guess and stay valid,
+	 * so links in most already-delivered mail keep working.
+	 *
+	 * The expensive part (up to 65,792 md5 calls) only runs when the token's second
+	 * half matches the recipient's address, which no token issued since 1.32.5 does
+	 * except by a 1 in 2^64 chance.
+	 *
+	 * @param mixed  $hash  Stored email token.
+	 * @param string $email Recipient address stored with the token.
+	 *
+	 * @return bool True when the token must be refused.
+	 * @since 1.32.5
+	 */
+	public static function is_guessable_email_hash( $hash, $email ) {
+		if ( ! is_string( $hash ) || 32 !== strlen( $hash ) ) {
+			return false;
+		}
+
+		$hash   = strtolower( $hash );
+		$email  = (string) $email;
+		$suffix = substr( $hash, 16 );
+
+		// Only tokens in the legacy layout carry the address-derived second half.
+		if ( ! hash_equals( substr( md5( $email ), -16 ), $suffix )
+			&& ! hash_equals( substr( md5( strtolower( trim( $email ) ) ), -16 ), $suffix ) ) {
+			return false;
+		}
+
+		$prefix = substr( $hash, 0, 16 );
+
+		for ( $a = 0; $a < 256; $a++ ) {
+			$byte = chr( $a );
+			if ( substr( md5( $byte ), -16 ) === $prefix ) {
+				return true;
+			}
+			for ( $b = 0; $b < 256; $b++ ) {
+				if ( substr( md5( $byte . chr( $b ) ), -16 ) === $prefix ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -1548,23 +1611,20 @@ class MrmCommon {
 			}
 			$recipients[ 'segments' ] = array_values( $recipients[ 'segments' ] );
 		}
-		if ( !empty( $status ) && 'draft' !== $status ) {
-			$list_ids    = array_column( $recipients[ 'lists' ], 'id' );
-			$tag_ids     = array_column( $recipients[ 'tags' ], 'id' );
-			$segment_ids = array_column( $recipients[ 'segments' ], 'id' );
-
-			if ( ! empty( $segment_ids ) ) {
-				$contact_ids = array();
-
-				if ( class_exists( 'MailMintPro\Mint\Internal\Admin\Segmentation\FilterSegmentContacts' ) ) {
-					foreach ( $segment_ids as $segment_id ) {
-						$segment_data  = FilterSegmentContacts::get_segment( $segment_id );
-						$contact_ids[] = !empty( $segment_data[ 'contacts' ][ 'data' ] ) ? array_column( $segment_data[ 'contacts' ][ 'data' ], 'id' ) : array();
-					}
+		// Excluded segments are never dropped here: a deleted one is marked, so the editor shows it and saving keeps it.
+		if ( ! empty( $recipients['exclude_segments'] ) && is_array( $recipients['exclude_segments'] ) ) {
+			foreach ( $recipients['exclude_segments'] as $index => $segment ) {
+				if ( is_array( $segment ) && ! empty( $segment['id'] ) && ! in_array( (int) $segment['id'], $group_ids, true ) ) {
+					$recipients['exclude_segments'][ $index ]['deleted'] = true;
 				}
-				$subscribers = count( array_unique( array_merge( ...array_values( $contact_ids ) ) ) );
-			} elseif ( ! empty( $list_ids ) || ! empty( $tag_ids ) ) {
-				$subscribers = (int) ContactGroupPivotModel::get_contacts_to_group( array_merge( $list_ids, $tag_ids ), 0, 0, true );
+			}
+		}
+		if ( !empty( $status ) && 'draft' !== $status ) {
+			$counted     = \Mint\MRM\Internal\Campaign\CampaignRecipients::count( (array) $recipients );
+			$subscribers = is_wp_error( $counted ) ? 0 : $counted;
+			// The editor shows why in place of the number. Excluded segments are never pruned here, so a deleted one stays visible.
+			if ( is_wp_error( $counted ) && 'mint_campaign_exclusion_problem' === $counted->get_error_code() ) {
+				$recipients['recipients_problem'] = $counted->get_error_message();
 			}
 		}
 

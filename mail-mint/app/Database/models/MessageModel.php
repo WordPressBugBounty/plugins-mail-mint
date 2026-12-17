@@ -923,13 +923,13 @@ class EmailModel {
 	 * Get the full broadcast email row by ID.
 	 *
 	 * @param int $id Broadcast email ID.
-	 * @return array|null Row with id, campaign_id, automation_id, step_id, email_id, email_type, contact_id or null if not found.
+	 * @return array|null Row with id, campaign_id, automation_id, step_id, email_id, email_type, contact_id, email_address or null if not found.
 	 */
 	public static function get_broadcast_email_row( $id ) {
 		global $wpdb;
 		$table = $wpdb->prefix . EmailSchema::$table_name;
 		return $wpdb->get_row( //phpcs:ignore
-			$wpdb->prepare( "SELECT `id`, `campaign_id`, `automation_id`, `step_id`, `email_id`, `email_type`, `contact_id` FROM {$table} WHERE id = %d", $id ), //phpcs:ignore
+			$wpdb->prepare( "SELECT `id`, `campaign_id`, `automation_id`, `step_id`, `email_id`, `email_type`, `contact_id`, `email_address` FROM {$table} WHERE id = %d", $id ), //phpcs:ignore
 			ARRAY_A
 		);
 	}
@@ -1143,7 +1143,7 @@ class EmailModel {
 	public static function get_contact_id_by_hash( $hash ) {
 		global $wpdb;
 		$email_table = $wpdb->prefix . EmailSchema::$table_name;
-		return $wpdb->get_row( $wpdb->prepare( "SELECT `contact_id` FROM {$email_table} WHERE email_hash = %s", array( $hash ) ), ARRAY_A ); //phpcs:ignore
+		return $wpdb->get_row( $wpdb->prepare( "SELECT `contact_id`, `email_address` FROM {$email_table} WHERE email_hash = %s", array( $hash ) ), ARRAY_A ); //phpcs:ignore
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 	}

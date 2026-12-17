@@ -26,6 +26,7 @@ use Mint\MRM\Database\Enums\CampaignStatus;
 use Mint\MRM\DataBase\Tables\CampaignSchema;
 use Mint\MRM\DataBase\Tables\EmailMetaSchema;
 use Mint\MRM\DataBase\Models\ContactGroupPivotModel;
+use Mint\MRM\Internal\Campaign\CampaignRecipients;
 use Mint\MRM\Database\Repositories\CampaignRepository;
 use MintMail\App\Internal\Automation\AutomationLogModel;
 use Mint\MRM\API\Controllers\Traits\CrudControllerTrait;
@@ -335,7 +336,11 @@ class CampaignController extends AdminBaseController {
 		$this->save_share_visibility_setting( $campaign_id, $params );
 
 		if ( CampaignStatus::ACTIVE === $status || CampaignStatus::SCHEDULE === $status ) {
-			$this->repository()->insertOrUpdateMeta( $campaign_id, 'total_recipients', $total_recipients );
+			// Count on the server with the send's own clause. The number posted by the browser is the fallback.
+			$counted = CampaignRecipients::count( CampaignRecipients::forCampaign( $campaign_id ) );
+			// An exclusion that cannot run sends to nobody, so the browser's number must not stand in for it.
+			$fallback = is_wp_error( $counted ) && 'mint_campaign_exclusion_problem' === $counted->get_error_code() ? 0 : $total_recipients;
+			$this->repository()->insertOrUpdateMeta( $campaign_id, 'total_recipients', is_wp_error( $counted ) ? $fallback : $counted );
 		}
 
 		if ( ( CampaignStatus::ACTIVE === $status || CampaignStatus::SCHEDULE === $status ) && CampaignType::RECURRING === $type ) {
@@ -364,7 +369,7 @@ class CampaignController extends AdminBaseController {
 			return $recipients;
 		}
 
-		$group_keys = array( 'lists', 'tags', 'segments', 'exclude_lists', 'exclude_tags' );
+		$group_keys = array( 'lists', 'tags', 'segments', 'exclude_lists', 'exclude_tags', 'exclude_segments' );
 
 		foreach ( $group_keys as $key ) {
 			if ( empty( $recipients[ $key ] ) || ! is_array( $recipients[ $key ] ) ) {
@@ -1159,6 +1164,8 @@ class CampaignController extends AdminBaseController {
 		}
 
 		$campaign['meta']['recipients'] = MrmCommon::filter_recipients( $campaign['meta']['recipients'], $campaign['status'] );
+		// Why a paused campaign stopped, for the line beside its status.
+		$campaign['meta']['pause_reason'] = 'paused' === $campaign['status'] ? (string) $this->repository()->getMeta( $campaign_id, 'pause_reason' ) : '';
 
 		return $campaign;
 	}
@@ -1474,105 +1481,48 @@ class CampaignController extends AdminBaseController {
 	 * @since 1.20.0 Updated to use CampaignRepository::getMeta() and SegmentRepository + SegmentFilterService.
 	 */
 	public function get_subscribers( WP_REST_Request $request ) {
-		$params      = MrmCommon::get_api_params_values( $request );
-		$subscribers = 0;
-		$segment_ids = '';
-
-		// Parse exclude lists/tags from query params.
-		$exclude_list_ids = ! empty( $params['exclude_lists'] ) ? array_filter( array_map( 'intval', explode( ', ', $params['exclude_lists'] ) ) ) : [];
-		$exclude_tag_ids  = ! empty( $params['exclude_tags'] ) ? array_filter( array_map( 'intval', explode( ', ', $params['exclude_tags'] ) ) ) : [];
-
-		// Resolve the excluded contacts to a concrete ID set ONCE. Exclusion is a set
-		// difference (audience MINUS these contacts), never a flat count subtraction:
-		// subtracting a standalone group size double-removes contacts the audience
-		// (e.g. a segment) already excludes, and over-removes when the groups don't
-		// overlap. We push these IDs into each audience query as a NOT IN filter so the
-		// count reflects only the contacts actually in the audience but not excluded.
-		$excluded_contact_ids = array();
-		if ( ! empty( $exclude_list_ids ) || ! empty( $exclude_tag_ids ) ) {
-			$excluded_rows = ContactGroupPivotModel::get_contacts_to_group( array_merge( $exclude_list_ids, $exclude_tag_ids ), 0, 0, false );
-			if ( is_array( $excluded_rows ) ) {
-				$excluded_contact_ids = array_filter( array_map( static function ( $row ) {
-					return (int) ( is_object( $row ) ? $row->contact_id : $row['contact_id'] );
-				}, $excluded_rows ) );
+		$params = MrmCommon::get_api_params_values( $request );
+		$ids    = static function ( $value ) {
+			$rows = array();
+			foreach ( array_filter( array_map( 'intval', explode( ',', (string) $value ) ) ) as $id ) {
+				$rows[] = array( 'id' => $id );
 			}
+			return $rows;
+		};
+
+		$everyone = 'all' === ( $params['lists'] ?? '' ) && empty( $params['tags'] ) && empty( $params['segment'] );
+
+		if ( $everyone ) {
+			$recipients = array();
+		} elseif ( ! empty( $params['lists'] ) || ! empty( $params['tags'] ) || ! empty( $params['segment'] ) ) {
+			$recipients = array(
+				'lists'    => $ids( $params['lists'] ?? '' ),
+				'tags'     => $ids( $params['tags'] ?? '' ),
+				'segments' => $ids( $params['segment'] ?? '' ),
+			);
+		} elseif ( ! empty( $params['campaign_id'] ) ) {
+			$recipients = array_intersect_key( CampaignRecipients::forCampaign( (int) $params['campaign_id'] ), array_flip( array( 'lists', 'tags', 'segments' ) ) );
+		} else {
+			$recipients = null;
 		}
 
-		// When 'all' is passed, return total subscribed contacts count without filtering by list/tag.
-		if ( 'all' === ( $params['lists'] ?? '' ) && empty( $params['tags'] ) && empty( $params['segment'] ) ) {
-			global $wpdb;
-			$contact_table = esc_sql( $wpdb->prefix . \Mint\MRM\DataBase\Tables\ContactSchema::$table_name );
-
-			$query = $wpdb->prepare( "SELECT COUNT(*) FROM `{$contact_table}` WHERE status = %s", 'subscribed' ); //phpcs:ignore
-
-			// Exclude contacts who belong to excluded lists/tags (set difference).
-			if ( ! empty( $excluded_contact_ids ) ) {
-				$query .= ' AND id NOT IN (' . implode( ', ', $excluded_contact_ids ) . ')';
-			}
-
-			$subscribers = (int) $wpdb->get_var( $query ); //phpcs:ignore
-
-			return $this->get_success_response( __( 'Subscriber list count successfully fetched.', 'mrm' ), 200, $subscribers );
+		// Nothing selected is 0 here, not "everyone": the builder passes lists=all for everyone.
+		if ( null === $recipients || ( ! $everyone && ! array_filter( $recipients ) ) ) {
+			return $this->get_success_response( __( 'Subscriber list count successfully fetched.', 'mrm' ), 200, 0 );
 		}
 
-		if ( ! empty( $params[ 'lists' ] ) || ! empty( $params[ 'tags' ] ) || ! empty( $params[ 'segment' ] ) ) {
-			$list_ids    = ! empty( $params[ 'lists' ] ) ? explode( ', ', $params[ 'lists' ] ) : [];
-			$tag_ids     = ! empty( $params[ 'tags' ] ) ? explode( ', ', $params[ 'tags' ] ) : [];
-			$segment_ids = ! empty( $params[ 'segment' ] ) ? explode( ', ', $params[ 'segment' ] ) : [];
-		} elseif ( ! empty( $params[ 'campaign_id' ] ) ) {
-			$campaign_id = $params[ 'campaign_id' ];
+		$recipients['exclude_lists'] = $ids( $params['exclude_lists'] ?? '' );
+		$recipients['exclude_tags']  = $ids( $params['exclude_tags'] ?? '' );
+		$recipients['exclude_segments'] = $ids( $params['exclude_segments'] ?? '' );
 
-			$recipients = $this->repository()->getMeta( $campaign_id, 'recipients' );
-			$recipients = maybe_unserialize( $recipients );
+		// Same clause as the send, so this number is the number of contacts a send queues.
+		$subscribers = CampaignRecipients::count( $recipients );
 
-			$list_ids = array_column( $recipients[ 'lists' ], 'id' );
-			$tag_ids  = array_column( $recipients[ 'tags' ], 'id' );
+		if ( is_wp_error( $subscribers ) ) {
+			// An exclusion that cannot run is shown in place of the number (422); a failed query stays a 500.
+			$status = isset( $subscribers->get_error_data()['status'] ) ? (int) $subscribers->get_error_data()['status'] : 500;
 
-			$segment_ids = array_column( $recipients[ 'segments' ], 'id' );
-			$segment_ids = ! empty( $segment_ids ) ? $segment_ids : [];
-		}
-
-		if ( ! empty( $segment_ids ) ) {
-			// Use SOLID pattern: SegmentRepository + SegmentFilterService (replaces deprecated FilterSegmentContacts).
-			if ( class_exists( 'MailMintPro\Mint\Database\Repositories\SegmentRepository' )
-				&& class_exists( 'MailMintPro\Mint\Internal\Admin\Segmentation\SegmentFilterService' ) ) {
-				$segment_repo   = new \MailMintPro\Mint\Database\Repositories\SegmentRepository();
-				$filter_service = new \MailMintPro\Mint\Internal\Admin\Segmentation\SegmentFilterService();
-
-				foreach ( $segment_ids as $segment_id ) {
-					$segment = $segment_repo->findWithFilters( (int) $segment_id );
-
-					if ( $segment && ! empty( $segment['filters'] ) ) {
-						$where_clause = $filter_service->buildWhereClause( $segment['filters'] );
-
-						if ( $where_clause ) {
-							$subscribed_where = '(' . $where_clause . ") AND c1.status = 'subscribed'";
-
-							// Exclude contacts in excluded lists/tags (set difference, not subtraction).
-							if ( ! empty( $excluded_contact_ids ) ) {
-								$subscribed_where .= ' AND c1.id NOT IN (' . implode( ', ', $excluded_contact_ids ) . ')';
-							}
-
-							$count        = $filter_service->getContacts( $subscribed_where, array( 'count_only' => true ) );
-							$subscribers += (int) $count;
-						}
-					}
-				}
-			}
-		} elseif ( ! empty( $list_ids ) || ! empty( $tag_ids ) ) {
-			global $wpdb;
-			$contact_table = $wpdb->prefix . \Mint\MRM\DataBase\Tables\ContactSchema::$table_name;
-			$pivot_table   = $wpdb->prefix . \Mint\MRM\DataBase\Tables\ContactGroupPivotSchema::$table_name;
-			$group_ids     = implode( ', ', array_map( 'intval', array_merge( $list_ids, $tag_ids ) ) );
-
-			$query = "SELECT COUNT(DISTINCT cgp.contact_id) FROM `{$pivot_table}` AS cgp JOIN `{$contact_table}` AS c ON cgp.contact_id = c.id AND c.status = 'subscribed' WHERE cgp.group_id IN ({$group_ids})";
-
-			// Exclude contacts in excluded lists/tags (set difference, not subtraction).
-			if ( ! empty( $excluded_contact_ids ) ) {
-				$query .= ' AND cgp.contact_id NOT IN (' . implode( ', ', $excluded_contact_ids ) . ')';
-			}
-
-			$subscribers = (int) $wpdb->get_var( $query ); //phpcs:ignore
+			return $this->get_error_response( $subscribers->get_error_message(), $status );
 		}
 
 		return $this->get_success_response( __( 'Subscriber list count successfully fetched.', 'mrm' ), 200, $subscribers );
@@ -1988,28 +1938,10 @@ class CampaignController extends AdminBaseController {
 
 		$rows = $rows ?? array();
 
-		$has_pro = class_exists( 'MailMintPro\Mint\Database\Repositories\SegmentRepository' )
-			&& class_exists( 'MailMintPro\Mint\Internal\Admin\Segmentation\SegmentFilterService' );
-
 		$items = array();
 		foreach ( $rows as $row ) {
-			$count = 0;
-
-			if ( $has_pro ) {
-				$segment_repo   = new \MailMintPro\Mint\Database\Repositories\SegmentRepository();
-				$filter_service = new \MailMintPro\Mint\Internal\Admin\Segmentation\SegmentFilterService();
-				$segment        = $segment_repo->findWithFilters( (int) $row['id'] );
-
-				if ( $segment && ! empty( $segment['filters'] ) ) {
-					$where_clause = $filter_service->buildWhereClause( $segment['filters'] );
-					if ( $where_clause ) {
-						$count = (int) $filter_service->getContacts(
-							$where_clause . " AND c1.status = 'subscribed'",
-							array( 'count_only' => true )
-						);
-					}
-				}
-			}
+			$count = CampaignRecipients::countForSegment( (int) $row['id'] );
+			$count = is_wp_error( $count ) ? 0 : $count;
 
 			$items[] = array(
 				'id'                        => (int) $row['id'],

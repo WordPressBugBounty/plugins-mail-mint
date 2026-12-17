@@ -85,6 +85,7 @@ class GeneralSettingController extends SettingBaseController {
 			}
 		}
 		$settings[ 'footer_watermark' ] = get_option( '_mrm_general_footer_watermark', 'yes' );
+		$settings['engagement_clicks_only'] = get_option( '_mrm_general_engagement_clicks_only', 'no' );
 		$settings = is_array( $settings ) && ! empty( $settings ) ? $settings : array();
 		$settings = $this->assign_tag_tag_list_exist( $settings );
 		return $this->get_success_response_data( $settings );

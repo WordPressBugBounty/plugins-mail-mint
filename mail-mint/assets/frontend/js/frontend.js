@@ -237,65 +237,97 @@ jQuery(document).ready(function ($) {
             })
     })
 
-    function modifyQueryString(input) {
-        // Split the input string into key-value pairs
-        const pairs = input.split('&');
-        const result = [];
-        const mrmList = [];
-    
-        pairs.forEach(pair => {
-            const [key, value] = pair.split('=');
-    
-            // Keep the key-value pairs that are not list items
-            if (!/^\d+$/.test(key)) {
-                result.push(`${key}=${value}`);
-            } else {
-                // Collect list item keys
-                mrmList.push(key);
-            }
-        });
-    
-        // Append the mrm_list items in the desired format
-        mrmList.forEach(item => {
-            result.push(`mrm_list%5B%5D=${item}`);
-        });
-    
-        // Join the result array into a string
-        return result.join('&');
-    }
+    /**
+     * Email preference page ([preference_page]).
+     */
+    var $prefForm = $("#mrm-preference-form");
 
-    $("#mrm-preference-form").on("submit", function (e) {
-        e.preventDefault();
-        jQuery(".response").html("");
-        $(".mrm-pref-submit-button").addClass("show-loader");
-        var data = new FormData();
-        var postData = jQuery("#mrm-preference-form").serialize();
-        var modifiedQueryString = modifyQueryString(postData);
-        postData = modifiedQueryString;
-        data.append( "post_data", modifiedQueryString );
-        data.append( "wp_nonce", window.MRM_Frontend_Vars.nonce ); // This nonce is created in the following file: /app/Internal/Frontend/FrontendAssets.php
-        data.append( "action", "mrm_preference_update_by_user");
-        fetch(window.MRM_Frontend_Vars.rest_api_url+"mint-mail/v1/mint-preference-submit",
-            {
-                method: "POST",
-                body: data
-            })
-            .then(function(res){ return res.json(); })
-            .then(function(response){
-                if (response.status == "success") {
-                    $(".mrm-pref-submit-button").removeClass("show-loader");
-                    $("#mrm-preference-form").hide();
-                    $(".response").addClass("mintmrm-success");
-                    $(".response").removeClass("mintmrm-error");
-                    $(".response").html(response.message);
-                } else if (response.status == "failed") {
-                    jQuery(".response").addClass("mintmrm-error");
-                    jQuery(".response").removeClass("mintmrm-success");
-                    jQuery(".response").html(response.message);
-                    $(".mrm-pref-submit-button").removeClass("show-loader");
+    if ($prefForm.length) {
+        var $prefResponse = $(".mintmrm-pref-response");
+        var $prefButton = $prefForm.find(".mrm-pref-submit-button");
+
+        var showPrefMessage = function (type, message) {
+            $prefResponse
+                .removeClass("mintmrm-success mintmrm-error")
+                .addClass(type === "success" ? "mintmrm-success" : "mintmrm-error")
+                .text(message);
+        };
+
+        // Show the warning only while "unsubscribe from all" is chosen.
+        var syncStatusWarning = function () {
+            var chosen = $prefForm.find('input[name="status"]:checked').val();
+            $prefForm.find("[data-pref-show-for]").each(function () {
+                this.hidden = $(this).data("prefShowFor") !== chosen;
+            });
+        };
+        $prefForm.on("change", 'input[name="status"]', syncStatusWarning);
+        syncStatusWarning();
+
+        $prefForm.on("click", "[data-pref-select]", function () {
+            var checked = $(this).data("prefSelect") === "all";
+            $prefForm.find('.mintmrm-pref-list-item:not([hidden]) input[name="mrm_list[]"]').prop("checked", checked);
+        });
+
+        $prefForm.on("input", ".mintmrm-pref-list-search", function () {
+            var term = $(this).val().toLowerCase().trim();
+            var visible = 0;
+            $prefForm.find(".mintmrm-pref-list-item").each(function () {
+                var match = term === "" || String($(this).data("title")).indexOf(term) !== -1;
+                this.hidden = !match;
+                if (match) {
+                    visible++;
                 }
+            });
+            $prefForm.find(".mintmrm-pref-list-none").prop("hidden", visible !== 0);
+        });
+
+        $prefForm.on("submit", function (e) {
+            e.preventDefault();
+
+            if ($prefForm.data("preview") === 1 || $prefButton.prop("disabled")) {
+                return;
+            }
+
+            var initialStatus = String($prefForm.data("status") || "");
+            var chosenStatus = $prefForm.find('input[name="status"]:checked').val();
+            var data = new FormData();
+            data.append("post_data", $prefForm.serialize());
+            data.append("wp_nonce", window.MRM_Frontend_Vars.nonce); // Created in /app/Internal/Frontend/FrontendAssets.php.
+
+            $prefResponse.removeClass("mintmrm-success mintmrm-error").text("");
+            $prefButton.addClass("show-loader").prop("disabled", true).attr("aria-busy", "true");
+
+            fetch(window.MRM_Frontend_Vars.rest_api_url + "mint-mail/v1/mint-preference-submit", {
+                method: "POST",
+                body: data,
+                credentials: "same-origin"
             })
-    });
+                .then(function (res) {
+                    return res.json();
+                })
+                .then(function (response) {
+                    if (response && response.status === "success") {
+                        // A status change alters the choices on the page, so reload to show
+                        // them; the page then shows the saved message itself.
+                        if (chosenStatus && chosenStatus !== initialStatus) {
+                            var url = new URL(window.location.href);
+                            url.searchParams.set("mrm_saved", "1");
+                            window.location.replace(url.toString());
+                            return;
+                        }
+                        showPrefMessage("success", response.message);
+                    } else {
+                        showPrefMessage("error", (response && response.message) || window.MRM_Frontend_Vars.error_message);
+                    }
+                })
+                .catch(function () {
+                    showPrefMessage("error", window.MRM_Frontend_Vars.error_message || "Something went wrong. Please try again.");
+                })
+                .finally(function () {
+                    $prefButton.removeClass("show-loader").prop("disabled", false).removeAttr("aria-busy");
+                });
+        });
+    }
 
     /**
      * Set cokokie
@@ -503,96 +535,4 @@ jQuery(document).ready(function ($) {
         window.close();
     });
 
-    // Toggle dropdown visibility
-    $('.mintmrm-dropdown-button').on('click', function(e) {
-        e.preventDefault();
-        $(this).toggleClass('show');
-        $('.add-contact.mintmrm-dropdown').toggleClass('show');
-    });
-
-    // Close dropdown when clicking outside
-    $(document).on('click', function(e) {
-        if (!$(e.target).closest('.mintmrm-dropdown-button, .add-contact.mintmrm-dropdown').length) {
-            $('.mintmrm-dropdown-button').removeClass('show');
-            $('.add-contact.mintmrm-dropdown').removeClass('show');
-        }
-    });
-
-    const updateDropdownButton = () => {
-        const $dropdownButton = $('.mintmrm-dropdown-button');
-        const $checkboxes = $('.mintmrm-dropdown-list input[type="checkbox"]').not('#all-items-create');
-        const $checkedCheckboxes = $checkboxes.filter(':checked');
-
-        $dropdownButton.empty();
-        if ($checkedCheckboxes.length > 0) {
-            $checkedCheckboxes.each(function() {
-                const title = $(this).next('label').text();
-                $dropdownButton.append(
-                    $('<span class="single-list mintmrm-tag-list"></span>')
-                        .text(title)
-                        .append(
-                            $('<span class="close-list"></span>')
-                                .attr('title', mrmText('delete', 'Delete'))
-                                .html('&#10005;')
-                        )
-                );
-            });
-        } else {
-            $dropdownButton.text(mrmText('selectTag', 'Select Tag'));
-        }
-    };
-
-    // Handle individual checkbox selection
-    $('.mintmrm-dropdown-list input[type="checkbox"]').not('#all-items-create').on('change', function() {
-        const $allItemsCheckbox = $('#all-items-create');
-        const $checkboxes = $('.mintmrm-dropdown-list input[type="checkbox"]').not($allItemsCheckbox);
-        const $checkedCheckboxes = $checkboxes.filter(':checked');
-
-        // Update "Select All Items" checkbox
-        if ($checkedCheckboxes.length === $checkboxes.length) {
-            $allItemsCheckbox.prop('checked', true);
-        } else {
-            $allItemsCheckbox.prop('checked', false);
-        }
-
-        updateDropdownButton();
-    });
-
-    // Handle "Select All Items" checkbox
-    $('#all-items-create').on('change', function() {
-        const $checkboxes = $('.mintmrm-dropdown-list input[type="checkbox"]').not(this);
-        $checkboxes.prop('checked', $(this).is(':checked'));
-        updateDropdownButton();
-    });
-
-    // Remove item from button when close icon is clicked
-    $(document).on('click', '.close-list', function() {
-        const $checkbox = $(`input[type="checkbox"][value="${$(this).parent().text().trim()}"]`);
-        $checkbox.prop('checked', false).trigger('change');
-    });
-
-    // Search functionality on input
-    $('.searchbar.mintmrm-dropdown-list input[type="search"]').on('input', function() {
-        const searchValue = $(this).val().toLowerCase();
-        const $items = $('.option-section .single-column');
-        let hasMatch = false;
-
-        $items.each(function() {
-            const itemText = $(this).find('label').text().toLowerCase();
-            const isMatch = itemText.includes(searchValue);
-            $(this).toggle(isMatch);
-            if (isMatch) {
-                hasMatch = true;
-            }
-        });
-
-        // Show "No items found" if no matches
-        if (!hasMatch) {
-            if (!$('.no-items-found').length) {
-                $('.option-section').append($('<div class="no-items-found"></div>').text(mrmText('noItemsFound', 'No items found')));
-            }
-        } else {
-            $('.no-items-found').remove();
-        }
-    });
 });

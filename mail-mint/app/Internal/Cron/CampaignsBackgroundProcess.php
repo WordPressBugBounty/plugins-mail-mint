@@ -16,9 +16,11 @@ use Mint\App\Internal\Cron\BackgroundProcessHelper;
 use Mint\MRM\DataBase\Models\CampaignEmailBuilderModel;
 use Mint\MRM\DataBase\Models\CampaignModel;
 use Mint\MRM\Database\Enums\BroadcastStatus;
+use Mint\MRM\Database\Enums\CampaignStatus;
 use Mint\MRM\Database\Enums\CampaignType;
 use Mint\MRM\Database\Repositories\BroadcastRepository;
 use Mint\MRM\Database\Repositories\CampaignRepository;
+use Mint\MRM\Internal\Campaign\CampaignRecipients;
 use Mint\MRM\Internal\Campaign\EmailPersonalizer;
 use Mint\MRM\Internal\Cron\GlobalQueueCoordinator;
 use Mint\MRM\Internal\Cron\Traits\ActionSchedulerTrait;
@@ -27,6 +29,7 @@ use Mint\Mrm\Internal\Traits\Singleton;
 use Mint\MRM\Admin\API\Controllers\CampaignController;
 use Mint\MRM\API\Actions\ComplianceAction;
 use Mint\MRM\DataBase\Models\ContactModel;
+use Mint\MRM\DataBase\Tables\CampaignSchema;
 use Mint\MRM\DataBase\Tables\EmailSchema;
 use Mint\MRM\Internal\Parser\Parser;
 use Mint\MRM\Utilites\Helper\Email;
@@ -115,15 +118,25 @@ class CampaignsBackgroundProcess {
 		$campaign_email        = ! empty( $args[ 'email' ] ) ? $args[ 'email' ] : array();
 		$campaign_email_id     = ! empty( $campaign_email[ 'id' ] ) ? $campaign_email[ 'id' ] : null;
 		$per_batch             = ! empty( $args[ 'per_batch' ] ) ? $args[ 'per_batch' ] : 200;
-		$offset                = ! empty( $args[ 'offset' ] ) ? $args[ 'offset' ] : 0;
 		$reply_name            = ! empty( $email_settings[ 'reply_name' ] ) ? $email_settings[ 'reply_name' ] : '';
 		$reply_email           = ! empty( $email_settings[ 'reply_email' ] ) ? $email_settings[ 'reply_email' ] : '';
 		$sender_email          = ! empty( $email_settings[ 'sender_email' ] ) ? $email_settings[ 'sender_email' ] : '';
 		$sender_name           = ! empty( $email_settings[ 'sender_name' ] ) ? $email_settings[ 'sender_name' ] : '';
-		$recipients_emails     = CampaignModel::get_campaign_recipients_email( $campaign_id, $offset, $per_batch );
 
-		$start_time      = time();
-		$processed_count = 0;
+		// Recipients are paged by contact id. A batch scheduled before 1.33.0 carries a position
+		// `offset` and no `after_id`: it restarts from the first contact, and the duplicate check
+		// below skips everyone already queued.
+		$after_id          = isset( $args['after_id'] ) ? absint( $args['after_id'] ) : 0;
+		$last_id           = $after_id;
+		$recipients_emails = CampaignRecipients::batch( CampaignRecipients::forCampaign( $campaign_id ), $after_id, $per_batch );
+
+		if ( is_wp_error( $recipients_emails ) ) {
+			// A failed read is not an empty audience: pause so the email is not marked as fully queued.
+			$this->pause_on_failed_read( (int) $campaign_id, (int) $campaign_email_id, $after_id, $recipients_emails );
+			return;
+		}
+
+		$start_time = time();
 
 		if ( is_array( $recipients_emails ) && ! empty( $recipients_emails ) ) {
 			$sender_name  = ! empty( $campaign_email[ 'sender_name' ] ) ? $campaign_email[ 'sender_name' ] : $sender_name;
@@ -164,17 +177,16 @@ class CampaignsBackgroundProcess {
 					}
 
 					// Reschedule the task.
-					$new_offset = $offset + $processed_count;
-					$args       = array(
+					$args  = array(
 						array(
 							'campaign_id'     => $campaign_id,
 							'campaign_status' => 'active',
 							'email'           => $campaign_email,
-							'offset'          => $new_offset,
+							'after_id'        => $last_id,
 							'per_batch'       => $per_batch,
 						),
 					);
-					$group      = 'mailmint-campaign-schedule-' . $campaign_id;
+					$group = 'mailmint-campaign-schedule-' . $campaign_id;
 					as_schedule_single_action( time() + 60, MAILMINT_SCHEDULE_EMAILS, $args, $group );
 					return;
 				}
@@ -202,7 +214,7 @@ class CampaignsBackgroundProcess {
 						$existing_set[ $email['email'] ] = true;
 					}
 				}
-				$processed_count++;
+				$last_id = max( $last_id, isset( $email['id'] ) ? (int) $email['id'] : 0 );
 			}
 
 			// Flush remaining rows.
@@ -211,9 +223,10 @@ class CampaignsBackgroundProcess {
 			}
 
 			$campaign_email[ 'delay_value' ] = '';
-			CampaignModel::schedule_campaign_action( $campaign_id, $campaign_email, 'active', '', ( $offset + $per_batch ) );
+			CampaignModel::schedule_campaign_action( $campaign_id, $campaign_email, 'active', '', 0, $per_batch, $last_id );
 		} else {
 			do_action( 'mailmint_single_email_scheduling_processed', (int) $campaign_id, (int) $campaign_email_id );
+			$this->store_queued_total( (int) $campaign_id, (int) $campaign_email_id );
 
 			CampaignModel::update_campaign_email_status( $campaign_id, $campaign_email_id, 'scheduled' );
 			$email = CampaignModel::get_first_campaign_email( $campaign_id );
@@ -228,6 +241,53 @@ class CampaignsBackgroundProcess {
 		}
 
 		do_action( 'mailmint_email_batch_scheduling_processed', (int) $campaign_id, (int) $campaign_email_id );
+	}
+
+	/**
+	 * Pause a campaign whose audience could not be read, so it can be resumed where it stopped.
+	 *
+	 * Writes the same pause meta as Pro's pause control, so Pro's resume picks it up.
+	 *
+	 * @param int       $campaign_id Campaign id.
+	 * @param int       $email_id Email step that was being queued.
+	 * @param int       $after_id Last contact id queued before the failure.
+	 * @param \WP_Error $error The read error.
+	 *
+	 * @since 1.33.0
+	 */
+	private function pause_on_failed_read( int $campaign_id, int $email_id, int $after_id, \WP_Error $error ) {
+		$repo = new CampaignRepository();
+		$repo->insertOrUpdateMeta( $campaign_id, 'pause_phase', 'scheduling' );
+		$repo->insertOrUpdateMeta( $campaign_id, 'pause_email_id', $email_id );
+		$repo->insertOrUpdateMeta( $campaign_id, 'pause_after_id', $after_id );
+		$repo->insertOrUpdateMeta( $campaign_id, 'pause_reason', $error->get_error_message() );
+		$repo->updateStatus( $campaign_id, CampaignStatus::PAUSED );
+		$repo->unscheduleCampaignActions( $campaign_id );
+
+		// Campaign id and error text only: no contact data goes to the log.
+		$data = $error->get_error_data();
+		error_log( sprintf( 'Mail Mint: campaign %d paused while queueing recipients. %s %s', $campaign_id, $error->get_error_message(), isset( $data['db_error'] ) ? $data['db_error'] : '' ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+	}
+
+	/**
+	 * Store how many contacts the send really queued, once the first email step is fully queued.
+	 *
+	 * The total saved with the campaign is an estimate made before the send.
+	 *
+	 * @param int $campaign_id Campaign id.
+	 * @param int $email_id Email step that just finished queueing.
+	 *
+	 * @since 1.33.0
+	 */
+	private function store_queued_total( int $campaign_id, int $email_id ) {
+		global $wpdb;
+		$emails_table   = esc_sql( $wpdb->prefix . CampaignSchema::$campaign_emails_table );
+		$first_email_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT MIN(id) FROM `{$emails_table}` WHERE campaign_id = %d", $campaign_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+
+		if ( $first_email_id === $email_id ) {
+			$total = ( new BroadcastRepository() )->countBroadcastEmailsByCampaign( $campaign_id, '', null, $email_id );
+			( new CampaignRepository() )->insertOrUpdateMeta( $campaign_id, 'total_recipients', $total );
+		}
 	}
 
 	/**

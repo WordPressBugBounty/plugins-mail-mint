@@ -82,7 +82,7 @@ class FrontendAssets {
 				MRM_PLUGIN_NAME,
 				MRM_DIR_URL . 'assets/frontend/js/frontend.js',
 				array( 'jquery' ),
-				MRM_VERSION,
+				self::asset_version( 'assets/frontend/js/frontend.js' ),
 				true
 			);
 			wp_localize_script(
@@ -121,8 +121,23 @@ class FrontendAssets {
 			MRM_PLUGIN_NAME . '-select2',
 			MRM_DIR_URL . 'assets/frontend/css/frontend.css',
 			array(),
-			MRM_VERSION
+			self::asset_version( 'assets/frontend/css/frontend.css' )
 		);
+	}
+
+	/**
+	 * Cache-busting version for a frontend asset.
+	 *
+	 * Appends the file's modification time to the plugin version, so browsers and
+	 * page caches fetch the new file whenever it changes, not only on releases.
+	 *
+	 * @param string $relative_path Asset path relative to the plugin directory.
+	 * @return string
+	 * @since 1.33.0
+	 */
+	private static function asset_version( $relative_path ) {
+		$mtime = @filemtime( MRM_DIR_PATH . $relative_path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		return $mtime ? MRM_VERSION . '.' . $mtime : MRM_VERSION;
 	}
 
 	/**

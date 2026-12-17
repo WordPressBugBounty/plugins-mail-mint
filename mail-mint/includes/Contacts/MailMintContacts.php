@@ -22,9 +22,9 @@ if ( !function_exists( 'mailmint_resolve_contact_status' ) ) {
 	 * the consent. For a passive capture such as an abandoned cart it is not, and it
 	 * silently destroys an unsubscribe.
 	 *
-	 * Withdrawn consent is therefore sticky here. Note this deliberately differs from
-	 * FormAction::update_contact_data(), which lifts `unsubscribed` back to subscribed:
-	 * that path has an explicit form submission behind it and this one does not.
+	 * Withdrawn consent is therefore sticky here. FormAction::update_contact_data() keeps
+	 * it sticky too: an unsubscribed contact who submits an opt-in form is only sent a
+	 * confirmation link, and is re-subscribed once they click it.
 	 *
 	 * @param string $current   The status already stored for the contact.
 	 * @param string $requested The status the caller wants to apply.

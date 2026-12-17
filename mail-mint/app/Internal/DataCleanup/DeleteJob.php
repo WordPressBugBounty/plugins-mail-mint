@@ -58,6 +58,8 @@ class DeleteJob {
 		'automation_jobs',
 		'abandoned_carts_meta',
 		'abandoned_carts',
+		'event_properties',
+		'events',
 		'download_tracking',
 	);
 
@@ -79,6 +81,8 @@ class DeleteJob {
 		'automation_jobs'      => 'automation_jobs',
 		'abandoned_carts_meta' => 'abandoned_carts',
 		'abandoned_carts'      => 'abandoned_carts',
+		'event_properties'     => 'events',
+		'events'               => 'events',
 		'download_tracking'    => 'download_tracking',
 	);
 
@@ -422,6 +426,10 @@ class DeleteJob {
 				return $this->delete_abandoned_carts_meta( $ref_date );
 			case 'abandoned_carts':
 				return $this->delete_abandoned_carts( $ref_date );
+			case 'event_properties':
+				return $this->delete_event_properties( $ref_date );
+			case 'events':
+				return $this->delete_events( $ref_date );
 			case 'download_tracking':
 				return $this->delete_download_tracking( $ref_date );
 			default:
@@ -689,6 +697,51 @@ class DeleteJob {
 				self::CHUNK_SIZE
 			)
 		);
+
+		return $result ? (int) $result : 0;
+	}
+
+	/**
+	 * Deletes a chunk of mint_event_properties rows of events older than the cutoff (spec 0020).
+	 *
+	 * Must run BEFORE the events step. The cutoff is site time and event times are GMT.
+	 *
+	 * @since 1.33.0
+	 * @param string $ref_date Cutoff datetime string.
+	 * @return int Number of rows deleted.
+	 */
+	private function delete_event_properties( string $ref_date ): int {
+		global $wpdb;
+
+		$events = $wpdb->prefix . 'mint_events';
+		$props  = $wpdb->prefix . 'mint_event_properties';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$result = $wpdb->query(
+			$wpdb->prepare(
+				"DELETE p FROM {$props} AS p INNER JOIN ( SELECT id FROM {$events} WHERE occurred_at < %s LIMIT %d ) AS e ON e.id = p.event_row_id",
+				get_gmt_from_date( $ref_date ),
+				self::CHUNK_SIZE
+			)
+		);
+
+		return $result ? (int) $result : 0;
+	}
+
+	/**
+	 * Deletes a chunk of mint_events rows older than the cutoff (spec 0020).
+	 *
+	 * @since 1.33.0
+	 * @param string $ref_date Cutoff datetime string.
+	 * @return int Number of rows deleted.
+	 */
+	private function delete_events( string $ref_date ): int {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'mint_events';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$result = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE occurred_at < %s LIMIT %d", get_gmt_from_date( $ref_date ), self::CHUNK_SIZE ) );
 
 		return $result ? (int) $result : 0;
 	}

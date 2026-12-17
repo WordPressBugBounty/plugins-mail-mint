@@ -30,6 +30,7 @@ class AutomationManager {
 	 * Initialization
 	 */
 	public function __construct() {
+		AutomationRuns::init();
 		add_action( MINT_TRIGGER_AUTOMATION, array( $this, 'trigger_automation' ), 10 );
 		add_action( MINT_PROCESS_AUTOMATION, array( $this, 'process_automation_data' ), 10 );
 		add_action( MINT_AUTOMATION_AFTER_DOUBLE_OPTIN, array( $this, 'process_automation_after_double_optin' ), 10 );
@@ -186,6 +187,9 @@ class AutomationManager {
 									'identifier'    => $identifier,
 								);
 								HelperFunctions::update_log( $payload );
+								AutomationRuns::enter( $automation['id'], $identifier, $payload['email'] );
+								// With no step after the trigger the run is already over.
+								AutomationRuns::settle( $automation['id'], $identifier, $payload['step_id'] );
 								$step_data = HelperFunctions::get_next_step( $automation['id'], $step_data['step_id'] );
 
 								if ( $step_data && is_array( $step_data ) ) {

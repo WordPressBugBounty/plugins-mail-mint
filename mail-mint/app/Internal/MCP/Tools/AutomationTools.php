@@ -391,6 +391,12 @@ class AutomationTools {
 
         $log_table = $wpdb->prefix . 'mint_automation_log';
 
+        // Stop each run first: it cancels the waiting jobs and tells segments the contact is out.
+        $runs = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT identifier FROM {$log_table} WHERE automation_id = %d AND email = %s", $automation_id, $email ) );
+        foreach ( array_filter( $runs ) as $identifier ) {
+            \MintMail\App\Internal\Automation\HelperFunctions::stop_automation_run( $automation_id, $identifier );
+        }
+
         // Scope the delete to THIS automation only (destroy_by_email() would wipe every
         // automation's log rows for the email).
         $deleted = $wpdb->query(

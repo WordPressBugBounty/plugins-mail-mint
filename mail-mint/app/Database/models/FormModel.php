@@ -138,6 +138,32 @@ class FormModel {
 	}
 
 	/**
+	 * Keep the titles of forms that are about to be deleted, so a saved segment row that names one can
+	 * still say which it was (spec 0019). Forms are not posts and their delete has no hook.
+	 *
+	 * @param array $ids Form ids.
+	 * @return void
+	 * @since 1.33.0
+	 */
+	public static function keep_names( $ids ) {
+		global $wpdb;
+
+		$ids = array_values( array_filter( array_map( 'absint', (array) $ids ) ) );
+		if ( ! $ids ) {
+			return;
+		}
+
+		$in     = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$titles = $wpdb->get_results( $wpdb->prepare( "SELECT id, title FROM {$wpdb->prefix}mint_forms WHERE id IN ( {$in} )", $ids ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders
+		$names  = (array) get_option( 'mint_form_names', array() );
+		foreach ( (array) $titles as $row ) {
+			$names[ (int) $row['id'] ] = (string) $row['title'];
+		}
+
+		update_option( 'mint_form_names', $names, false );
+	}
+
+	/**
 	 * Delete a form from the database
 	 *
 	 * @param mixed $id Form id.
@@ -153,6 +179,7 @@ class FormModel {
 		if ( ! self::is_form_exist( $id ) ) {
 			return false;
 		}
+		self::keep_names( array( $id ) );
 		$delete_form = $wpdb->delete( $form_table, array( 'id' => $id ) ); // db call ok. ; no-cache ok.
 		if ( $delete_form ) {
 			$wpdb->delete( $form_meta_table, array( 'form_id' => $id ) ); // db call ok. ; no-cache ok.
@@ -174,6 +201,7 @@ class FormModel {
 		$form_table      = $wpdb->prefix . FormSchema::$table_name;
 		$form_meta_table = $wpdb->prefix . FormMetaSchema::$table_name;
 		if ( is_array( $form_ids ) && count( $form_ids ) > 0 ) {
+			self::keep_names( $form_ids );
 			$forms_ids = implode( ',', array_map( 'intval', $form_ids ) );
 			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$delete_form_ids = $wpdb->query( "DELETE FROM $form_table WHERE id IN($forms_ids)" ); // db call ok. ; no-cache ok.

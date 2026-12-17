@@ -195,12 +195,16 @@ class MessageController extends AdminBaseController {
 	/**
 	 * Send double optin email
 	 *
-	 * @param mixed $contact_id Contact Id to get contact information.
+	 * @param mixed $contact_id  Contact Id to get contact information.
+	 * @param bool  $resubscribe Send to an unsubscribed contact who asked to subscribe
+	 *                           again, even when double opt-in is turned off. The contact
+	 *                           stays unsubscribed until they click the link.
 	 *
 	 * @return array|bool|\WP_Error
 	 * @since 1.0.0
+	 * @since 1.32.5 Added the $resubscribe parameter.
 	 */
-	public function send_double_opt_in( $contact_id ) {
+	public function send_double_opt_in( $contact_id, $resubscribe = false ) {
 		$contact = ContactModel::get( $contact_id );
 
 		// Contact status check and validation.
@@ -209,7 +213,7 @@ class MessageController extends AdminBaseController {
 			return $this->get_error_response( __( 'Contact Already Subscribed', 'mrm' ), 400 );
 		}
 
-		if ( 'unsubscribed' === $status ) {
+		if ( 'unsubscribed' === $status && ! $resubscribe ) {
 			return $this->get_error_response( __( 'Unsubscribed contacts will not receive the double optin email.', 'mrm' ), 400 );
 		}
 
@@ -218,8 +222,16 @@ class MessageController extends AdminBaseController {
 		// Get double opt-in settings.
 		$default  = MrmCommon::double_optin_default_configuration();
 		$settings = get_option( '_mrm_optin_settings', $default );
+		$settings = is_array( $settings ) && ! empty( $settings ) ? $settings : $default;
+		if ( $resubscribe && empty( $settings['email_body'] ) ) {
+			// Double opt-in may never have been set up: use the default confirmation email.
+			$settings = array_merge( $settings, array_intersect_key( $default, array_flip( array( 'email_subject', 'preview_text', 'email_body', 'editor_type' ) ) ) );
+		}
 		$editor   = isset( $settings['editor_type'] ) ? $settings['editor_type'] : 'classic-editor';
 		$enable   = isset( $settings['enable'] ) ? $settings['enable'] : '';
+		if ( $resubscribe ) {
+			$enable = true;
+		}
 		if ( ! $enable ) {
 			return false;
 		}

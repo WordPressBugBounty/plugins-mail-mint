@@ -220,6 +220,20 @@ class ContactGroupModel {
 		);
 	}
 
+	/**
+	 * All lists with their `data` column, which holds a list's description.
+	 *
+	 * @return array[] Rows with id, title and data, ordered by title.
+	 * @since 1.33.0
+	 */
+	public static function get_all_lists_with_data() {
+		global $wpdb;
+		$group_table = $wpdb->prefix . ContactGroupSchema::$table_name;
+
+		$results = $wpdb->get_results( $wpdb->prepare( "SELECT `id`, `title`, `data` FROM %1s WHERE type = %s ORDER BY `title` ASC", array( $group_table, 'lists' ) ), ARRAY_A ); //phpcs:ignore
+		return is_array( $results ) ? $results : array();
+	}
+
 
 	/**
 	 * Delete a group from the database

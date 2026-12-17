@@ -22,6 +22,7 @@ use Mint\MRM\DataBase\Tables\ContactMetaSchema;
 use Mint\MRM\DataBase\Tables\ContactNoteSchema;
 use MRM\Common\MrmCommon;
 use Mint\MRM\DataBase\Models\ContactModel;
+use Mint\MRM\DataBase\Models\EventModel;
 use Mint\MRM\DataBase\Models\FormModel;
 
 /**
@@ -164,6 +165,7 @@ class ContactRepository extends AbstractRepository {
 			->delete();
 
 		ContactModel::remove_form_entries_for_deleted_contact( $id );
+		EventModel::forget_contacts( array( $id ) );
 
 		return parent::destroy( $id );
 	}
@@ -195,6 +197,8 @@ class ContactRepository extends AbstractRepository {
 		foreach ( $ids as $id ) {
 			ContactModel::remove_form_entries_for_deleted_contact( $id );
 		}
+
+		EventModel::forget_contacts( array_map( 'intval', $ids ) );
 
 		// Batch-clean related tables.
 		QueryBuilder::table( $meta_table )

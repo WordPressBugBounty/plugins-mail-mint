@@ -59,8 +59,16 @@ class Model {
 				'ai_conversations'              => 'AIConversationSchema',
 				'ai_messages'                   => 'AIMessageSchema',
 				'abandoned_cart'                => 'AbandonedCartSchema',
+				'abandoned_cart_lines'          => 'AbandonedCartLinesSchema',
+				'automation_runs'               => 'AutomationRunsSchema',
 				'wc_customers'                  => 'WCCustomerSchema',
 				'edd_customers'                 => 'EDDCustomerSchema',
+				'wc_order_index'                => 'WCOrderIndexSchema',
+				'rfm_scores'                    => 'RfmScoresSchema',
+				'predictions'                   => 'PredictionsSchema',
+				'engagement_tiers'              => 'EngagementTiersSchema',
+				'events'                        => 'EventsSchema',
+				'event_properties'              => 'EventPropertiesSchema',
 			)
 		);
 	}

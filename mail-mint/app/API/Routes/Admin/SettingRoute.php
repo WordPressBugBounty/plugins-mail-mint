@@ -197,6 +197,37 @@ class SettingRoute {
 		);
 
 		// API route to trigger a background sync of Easy Digital Downloads customer data.
+		// API routes for the WooCommerce order index: read its progress, and rebuild it.
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/wc/index',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::READABLE,
+					'callback'            => array(
+						$this->wc_controller,
+						'get_index_state',
+					),
+					'permission_callback' => PermissionManager::current_user_can('mint_manage_settings'),
+				),
+			)
+		);
+
+		register_rest_route(
+			$this->namespace,
+			'/' . $this->rest_base . '/wc/index/rebuild',
+			array(
+				array(
+					'methods'             => \WP_REST_Server::CREATABLE,
+					'callback'            => array(
+						$this->wc_controller,
+						'rebuild_index',
+					),
+					'permission_callback' => PermissionManager::current_user_can('mint_manage_settings'),
+				),
+			)
+		);
+
 		register_rest_route(
 			$this->namespace,
 			'/' . $this->rest_base . '/edd/sync-customers',

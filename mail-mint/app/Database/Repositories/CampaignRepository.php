@@ -158,6 +158,27 @@ class CampaignRepository extends AbstractRepository {
 			}
 			unset( $row );
 		}
+
+		// Why each paused campaign on this page stopped. A campaign paused before queueing anyone has no stats row.
+		$paused = array();
+		foreach ( $result['data'] as $row ) {
+			if ( isset( $row['id'], $row['status'] ) && 'paused' === $row['status'] ) {
+				$paused[] = (int) $row['id'];
+			}
+		}
+		if ( $paused ) {
+			global $wpdb;
+			$meta_table   = $wpdb->prefix . 'mint_campaigns_meta';
+			$placeholders = implode( ',', array_fill( 0, count( $paused ), '%d' ) );
+			$reasons      = $wpdb->get_results( $wpdb->prepare( "SELECT campaign_id, meta_value FROM {$meta_table} WHERE meta_key = 'pause_reason' AND campaign_id IN ({$placeholders})", $paused ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			$reasons      = array_column( (array) $reasons, 'meta_value', 'campaign_id' );
+			foreach ( $result['data'] as &$row ) {
+				if ( isset( $row['id'], $reasons[ $row['id'] ] ) ) {
+					$row['pause_reason'] = $reasons[ $row['id'] ];
+				}
+			}
+			unset( $row );
+		}
 		$result['groups'] = $this->getCampaignGroups();
 
 		return $result;
@@ -923,108 +944,33 @@ class CampaignRepository extends AbstractRepository {
 	/**
 	 * Fetch campaign recipients based on lists/tags/segments stored in campaign meta.
 	 *
-	 * Reads the 'recipients' meta value, which contains lists, tags, and segments arrays.
-	 * Delegates to SegmentRepository + SegmentFilterService for segments (Pro, with class_exists() guard),
-	 * falls back to ContactGroupPivotModel for lists/tags.
+	 * Uses the eligibility clause from CampaignRecipients, the same one the count and the regular send use.
 	 *
 	 * @since 1.20.0
+	 * @since 1.33.0 Reads the audience through CampaignRecipients. A `$per_batch` of 0 returns everyone.
 	 *
 	 * @param int $campaign_id Campaign ID.
 	 * @param int $offset      Pagination offset.
 	 * @param int $per_batch   Batch size.
 	 *
-	 * @return array Array of contact rows [{id, email, ...}, ...].
+	 * @return array Contact rows of id, email and status, ordered by id.
 	 */
 	public function getRecipients( int $campaign_id, int $offset = 0, int $per_batch = 200 ): array {
-		$all_recipients = $this->getMeta( $campaign_id, 'recipients' );
-		$all_recipients = maybe_unserialize( $all_recipients );
-		$contacts       = array();
+		global $wpdb;
 
-		// Build the set of contact IDs to exclude (from excluded lists + excluded tags).
-		$exclude_group_ids = array_merge(
-			array_column( $all_recipients['exclude_lists'] ?? array(), 'id' ),
-			array_column( $all_recipients['exclude_tags'] ?? array(), 'id' )
-		);
-		$exclude_contact_ids = array();
-		if ( ! empty( $exclude_group_ids ) ) {
-			$excluded_rows       = ContactGroupPivotModel::get_contacts_to_group( $exclude_group_ids );
-			$exclude_contact_ids = array_flip( array_column( $excluded_rows, 'contact_id' ) );
+		// Position paging is kept for callers that still pass an offset. The regular send pages by contact id.
+		$contact_table = esc_sql( $wpdb->prefix . 'mint_contacts' );
+		$sql           = "SELECT c1.id, c1.email, c1.status FROM `{$contact_table}` AS c1 WHERE ";
+		$sql          .= \Mint\MRM\Internal\Campaign\CampaignRecipients::where( \Mint\MRM\Internal\Campaign\CampaignRecipients::forCampaign( $campaign_id ) );
+		$sql          .= ' ORDER BY c1.id ASC';
+
+		if ( $per_batch > 0 ) {
+			$sql .= $wpdb->prepare( ' LIMIT %d, %d', $offset, $per_batch );
 		}
 
-		if ( ! empty( $all_recipients['segments'] ) ) {
-			$segment_id = isset( $all_recipients['segments'][0]['id'] ) ? $all_recipients['segments'][0]['id'] : 0;
+		$contacts = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
 
-			$segment_repo_class   = '\MailMintPro\Mint\Database\Repositories\SegmentRepository';
-			$segment_filter_class = '\MailMintPro\Mint\Internal\Admin\Segmentation\SegmentFilterService';
-			if ( class_exists( $segment_repo_class ) && class_exists( $segment_filter_class ) ) {
-				$segment_repo = new $segment_repo_class();
-				$segment      = $segment_repo->findWithFilters( $segment_id );
-
-				if ( $segment && ! empty( $segment['filters'] ) ) {
-					$filter_service = new $segment_filter_class();
-					$where_clause   = $filter_service->buildWhereClause( $segment['filters'] );
-
-					if ( $where_clause ) {
-						// Subscribed-only and exclusions go into the query, not a filter on the page it returns.
-						$where_clause = "( {$where_clause} ) AND c1.status = 'subscribed'" . ContactGroupPivotModel::not_in_groups_sql( 'c1.id', $exclude_group_ids );
-						$page         = $per_batch > 0 ? (int) floor( $offset / $per_batch ) + 1 : 1;
-						$segment_data = $filter_service->getContacts(
-							$where_clause,
-							array(
-								'page'     => $page,
-								'per_page' => $per_batch,
-							)
-						);
-
-						if ( ! empty( $segment_data['data'] ) ) {
-							foreach ( $segment_data['data'] as $contact ) {
-								if ( 'subscribed' === $contact['status'] && ! isset( $exclude_contact_ids[ $contact['id'] ] ) ) {
-									$contacts[ $contact['id'] ] = $contact;
-								}
-							}
-						}
-					}
-				}
-			}
-
-			return array_values( $contacts );
-		}
-
-		$group_ids = array_merge(
-			$all_recipients['lists'] ?? array(),
-			$all_recipients['tags'] ?? array()
-		);
-
-		if ( ! empty( $group_ids ) ) {
-			$recipients_ids = ContactGroupPivotModel::get_contacts_to_group( array_column( $group_ids, 'id' ), $offset, $per_batch, false, $exclude_group_ids );
-			$recipients_ids = array_column( $recipients_ids, 'contact_id' );
-			if ( ! empty( $exclude_contact_ids ) ) {
-				$recipients_ids = array_values(
-					array_filter(
-						$recipients_ids,
-						function ( $cid ) use ( $exclude_contact_ids ) {
-							return ! isset( $exclude_contact_ids[ $cid ] );
-						}
-					)
-				);
-			}
-			$contacts = ContactModel::get_single_email( $recipients_ids );
-		} else {
-			// No lists, tags, or segments selected — send to all subscribed contacts.
-			global $wpdb;
-			$contact_table = esc_sql( $wpdb->prefix . 'mint_contacts' );
-			$sql           = $wpdb->prepare( "SELECT `id`, `email` FROM `{$contact_table}` WHERE `status` = %s", 'subscribed' ); //phpcs:ignore
-			if ( ! empty( $exclude_contact_ids ) ) {
-				$ids_placeholder = implode( ',', array_fill( 0, count( $exclude_contact_ids ), '%d' ) );
-				$sql            .= $wpdb->prepare( " AND `id` NOT IN ({$ids_placeholder})", array_keys( $exclude_contact_ids ) ); //phpcs:ignore
-			}
-			if ( $per_batch ) {
-				$sql .= $wpdb->prepare( ' LIMIT %d, %d', (int) $offset, (int) $per_batch );
-			}
-			$contacts = $wpdb->get_results( $sql, ARRAY_A ); //phpcs:ignore
-		}
-
-		return $contacts;
+		return is_array( $contacts ) ? $contacts : array();
 	}
 
 	/**

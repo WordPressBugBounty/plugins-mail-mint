@@ -47,7 +47,7 @@ class AutomationLogSchema implements Schema {
             `id` BIGINT UNSIGNED NOT NULL PRIMARY KEY AUTO_INCREMENT,
             `automation_id` BIGINT UNSIGNED NOT NULL,
             `step_id` VARCHAR(50) NOT NULL,
-            `email` VARCHAR(50) NULL,
+            `email` VARCHAR(190) NULL,
             `count` INT DEFAULT 0,
             `status` VARCHAR(50) NOT NULL COMMENT 'COMPLETED, PROCESSING, EXITED',
 			`identifier` VARCHAR(150) NULL,

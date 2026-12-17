@@ -139,6 +139,15 @@ class DataCleanupController extends SettingBaseController {
 				'filter'   => "ac.status IN ('recovered', 'lost') AND ac.created_at < %s",
 				'date_col' => 'created_at',
 			),
+			'events'            => array(
+				'label'    => 'Custom Events',
+				'table'    => 'mint_events',
+				'alias'    => 'ev',
+				'filter'   => 'ev.occurred_at < %s',
+				'date_col' => 'occurred_at',
+				// Event times are stored in GMT, and the cutoff is in site time (spec 0020).
+				'gmt'      => true,
+			),
 			'download_tracking' => array(
 				'label'    => 'Download Tracking Tokens',
 				'table'    => 'mint_lead_magnet_download_tracking',
@@ -219,6 +228,9 @@ class DataCleanupController extends SettingBaseController {
 		$cfg    = $config[ $category ];
 		$table  = $wpdb->prefix . $cfg['table'];
 		$alias  = $cfg['alias'];
+		if ( ! empty( $cfg['gmt'] ) ) {
+			$ref_date = get_gmt_from_date( $ref_date );
+		}
 
 		// Use count_filter (with subquery) when available, otherwise fall back to filter.
 		$raw_filter = isset( $cfg['count_filter'] ) ? $cfg['count_filter'] : $cfg['filter'];
@@ -255,6 +267,9 @@ class DataCleanupController extends SettingBaseController {
 		$table    = $wpdb->prefix . $cfg['table'];
 		$alias    = $cfg['alias'];
 		$date_col = $cfg['date_col'];
+		if ( ! empty( $cfg['gmt'] ) ) {
+			$ref_date = get_gmt_from_date( $ref_date );
+		}
 
 		// Use count_filter (with subquery) when available, otherwise fall back to filter.
 		$raw_filter = isset( $cfg['count_filter'] ) ? $cfg['count_filter'] : $cfg['filter'];
@@ -350,6 +365,15 @@ class DataCleanupController extends SettingBaseController {
 					)
 				);
 
+			case 'events':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				return $wpdb->get_col(
+					$wpdb->prepare(
+						"SELECT DISTINCT ev.name FROM `{$p}mint_events` ev WHERE {$cfg['filter']} ORDER BY ev.name LIMIT 10", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						get_gmt_from_date( $ref_date )
+					)
+				);
+
 			case 'download_tracking':
 			default:
 				return array();
@@ -427,6 +451,16 @@ class DataCleanupController extends SettingBaseController {
 					$wpdb->prepare(
 						"SELECT ac.email, a.name AS automation_name, ac.status, ac.total AS cart_total, ac.created_at FROM `{$p}mint_abandoned_carts` ac LEFT JOIN `{$p}mint_automations` a ON ac.automation_id = a.id WHERE {$cfg['filter']} LIMIT 5", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 						$ref_date
+					),
+					ARRAY_A
+				);
+
+			case 'events':
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				return $wpdb->get_results(
+					$wpdb->prepare(
+						"SELECT con.email AS contact_email, ev.name AS event_name, ev.occurred_at FROM `{$p}mint_events` ev LEFT JOIN `{$p}mint_contacts` con ON ev.contact_id = con.id WHERE {$cfg['filter']} ORDER BY ev.occurred_at LIMIT 5", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						get_gmt_from_date( $ref_date )
 					),
 					ARRAY_A
 				);

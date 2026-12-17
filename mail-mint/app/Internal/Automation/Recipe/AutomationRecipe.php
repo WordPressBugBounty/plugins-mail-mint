@@ -14,6 +14,12 @@ namespace MintMail\App\Internal\Automation\Recipe;
 
 use MintMail\App\Internal\Automation\HelperFunctions;
 use MRM\Common\MrmCommon;
+use Mint\MRM\DataBase\Models\ContactGroupModel;
+use Mint\MRM\Database\Repositories\ContactGroupRepository;
+use Mint\MRM\Internal\Admin\Segmentation\SegmentFilterService;
+use Mint\MRM\Utilities\Helper\PermissionManager;
+use Mint\MRM\Internal\MCP\Helpers\EmailComposer;
+use Mint\MRM\Utilites\Helper\Email;
 
 /**
  * This is the main class that controls the automation Recipe. Its responsibilities are:
@@ -23,6 +29,11 @@ use MRM\Common\MrmCommon;
  * @package MintMail\App\Internal\Automation\Recipe
  */
 class AutomationRecipe {
+
+	const SUNSET_ID        = 14;
+	const DORMANT_SEGMENT  = 'mailmint_dormant_segment_id';
+	const WIN_BACK_ID      = 15;
+	const WIN_BACK_SEGMENT = 'mailmint_win_back_segment_id';
 
 	/**
 	 * Get all recipe.
@@ -521,7 +532,383 @@ class AutomationRecipe {
 		$recipe = array_merge( $recipe, self::mint_edd_recipe() );
 		$recipe = array_merge( $recipe, self::mint_abandoned_cart_recipe() );
 		// $recipe = array_merge( $recipe, self::mint_pro_recipe() );
+		$recipe = array_merge( $recipe, self::segment_recipe( self::SUNSET_ID ), self::segment_recipe( self::WIN_BACK_ID ) );
 		return apply_filters( 'mailmint_all_automation_recipe', $recipe );
+	}
+
+	/**
+	 * What each recipe that makes a segment and a tag on import is made of: one email, a wait, then a tag
+	 * for those still in the segment (specs 0017 and 0018).
+	 *
+	 * @param int $id Recipe id.
+	 * @return array|null The settings, or null for another recipe.
+	 * @since 1.33.0
+	 */
+	private static function segment_recipe_config( $id ) {
+		$row = function ( $field, $field_label, $condition, array $values ) {
+			return array(
+				'field'            => array(
+					'value' => $field,
+					'label' => $field_label,
+					'type'  => 'wc_select',
+				),
+				'action_condition' => array(
+					'value' => $condition,
+					'label' => '',
+					'type'  => 'wc_select',
+				),
+				'action_values'    => array( 'type' => 'wc_select' ) + $values,
+				'condition_logic'  => 'AND',
+			);
+		};
+
+		if ( self::SUNSET_ID === (int) $id ) {
+			return array(
+				'available'       => SegmentFilterService::engagementFiltersAvailable(),
+				'title'           => __( 'Sunset dormant contacts', 'mrm' ),
+				'description'     => __( 'Email contacts your engagement tiers mark as dormant once, then tag those who stay quiet.', 'mrm' ),
+				'option'          => self::DORMANT_SEGMENT,
+				'segment_title'   => __( 'Dormant contacts', 'mrm' ),
+				'rows'            => array(
+					$row(
+						'engagement_tier',
+						__( 'Engagement Tier', 'mrm' ),
+						'engagement_tier_is',
+						array(
+							'value'    => array(
+								array(
+									'value' => 'dormant',
+									'label' => SegmentFilterService::engagementTierLabels()['dormant'],
+								),
+							),
+							'operator' => 'any',
+						)
+					),
+				),
+				'tag'             => 'Sunset',
+				'subject'         => __( 'Do you still want to hear from us?', 'mrm' ),
+				'preview'         => __( 'One click keeps you on the list.', 'mrm' ),
+				// A tracked click counts as engagement, so pressing the button keeps a contact from being tagged.
+				'sections'        => array(
+					array(
+						'type' => 'heading',
+						'text' => __( 'Do you still want to hear from us?', 'mrm' ),
+					),
+					array(
+						'type' => 'paragraph',
+						'text' => __( 'We have not seen you open or click our emails for a while, and we only want to send them if they are useful to you.', 'mrm' ),
+					),
+					array(
+						'type' => 'paragraph',
+						'text' => __( 'If you would like to keep getting them, press the button below.', 'mrm' ),
+					),
+					array(
+						'type'  => 'button',
+						'label' => __( 'Keep me on the list', 'mrm' ),
+						'url'   => home_url( '/' ),
+					),
+				),
+				'delay'           => 8,
+				'icon'            => '<svg width="22" height="22" fill="none" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg"><path stroke="#573BFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M3 5h16v12H3zM3 6l8 6 8-6"/></svg>',
+				'not_available'   => __( 'This recipe needs an up to date Mail Mint Pro.', 'mrm' ),
+			);
+		}
+
+		if ( self::WIN_BACK_ID === (int) $id ) {
+			return array(
+				'available'     => SegmentFilterService::predictionFiltersAvailable(),
+				'title'         => __( 'Win back high value customers', 'mrm' ),
+				'description'   => __( 'Email high churn risk, high value customers once, then tag those who have still not come back.', 'mrm' ),
+				'option'        => self::WIN_BACK_SEGMENT,
+				'segment_title' => __( 'High churn risk, high value', 'mrm' ),
+				'rows'          => array(
+					$row(
+						'churn_risk',
+						__( 'Churn Risk', 'mrm' ),
+						'wc_churn_risk',
+						array(
+							'value'    => array(
+								array(
+									'value' => 'high',
+									'label' => SegmentFilterService::churnRiskLabels()['high'],
+								),
+							),
+							'operator' => 'any',
+						)
+					),
+					$row(
+						'est_value',
+						__( 'Estimated 12 Month Value', 'mrm' ),
+						'wc_est_value',
+						array(
+							'value'           => array(),
+							'number_operator' => 'top_percent',
+							'number'          => 20,
+							'timeframe'       => 'all_time',
+						)
+					),
+				),
+				'tag'           => 'Win back sent',
+				'subject'       => __( 'We have missed you', 'mrm' ),
+				'preview'       => __( 'Here is a reason to come back.', 'mrm' ),
+				'sections'      => array(
+					array(
+						'type' => 'heading',
+						'text' => __( 'We have missed you', 'mrm' ),
+					),
+					array(
+						'type' => 'paragraph',
+						/* translators: %s: the shop name. */
+						'text' => sprintf( __( 'It has been a while since your last order at %s.', 'mrm' ), get_bloginfo( 'name' ) ),
+					),
+					array(
+						'type' => 'paragraph',
+						'text' => __( 'Here is a reason to come back.', 'mrm' ),
+					),
+					array(
+						'type'  => 'button',
+						'label' => __( 'Visit the shop', 'mrm' ),
+						'url'   => function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'shop' ) : home_url( '/' ),
+					),
+				),
+				'delay'         => 7,
+				'icon'          => '<svg width="22" height="22" fill="none" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg"><path stroke="#573BFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M3 15l5-5 4 4 7-8M14 6h5v5"/></svg>',
+				'not_available' => __( 'This recipe needs WooCommerce and an up to date Mail Mint Pro.', 'mrm' ),
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * A segment recipe as it is listed, offered only when its conditions can run.
+	 *
+	 * @param int $id Recipe id.
+	 * @return array The recipe in a list of one, or an empty list.
+	 * @since 1.33.0
+	 */
+	private static function segment_recipe( $id ) {
+		$config = self::segment_recipe_config( $id );
+		if ( ! $config || ! $config['available'] ) {
+			return array();
+		}
+
+		return array(
+			array(
+				'id'                    => (int) $id,
+				'isPro'                 => true,
+				'type'                  => 'mailmint',
+				'automationTitle'       => $config['title'],
+				'automationDescription' => $config['description'],
+				'icon'                  => $config['icon'],
+				// The segment and tag are only known on import, see `segment_automation()`.
+				'automation_data'       => wp_json_encode( self::segment_data( $config, 0, 0 ) ),
+			),
+		);
+	}
+
+	/**
+	 * The "Sunset dormant contacts" recipe with a real segment and tag, found or created now.
+	 *
+	 * @return array|\WP_Error The automation, or why it cannot be imported.
+	 * @since 1.33.0
+	 */
+	public static function sunset_automation() {
+		return self::segment_automation( self::SUNSET_ID );
+	}
+
+	/**
+	 * The "Win back high value customers" recipe with a real segment and tag, found or created now.
+	 *
+	 * @return array|\WP_Error The automation, or why it cannot be imported.
+	 * @since 1.33.0
+	 */
+	public static function win_back_automation() {
+		return self::segment_automation( self::WIN_BACK_ID );
+	}
+
+	/**
+	 * Whether a recipe id is one that makes a segment and a tag on import.
+	 *
+	 * @param int $id Recipe id.
+	 * @return bool
+	 * @since 1.33.0
+	 */
+	public static function is_segment_recipe( $id ) {
+		return in_array( (int) $id, array( self::SUNSET_ID, self::WIN_BACK_ID ), true );
+	}
+
+	/**
+	 * A segment recipe with a real segment and tag, found or created now.
+	 *
+	 * @param int $id Recipe id.
+	 * @return array|\WP_Error The automation, or why it cannot be imported.
+	 * @since 1.33.0
+	 */
+	public static function segment_automation( $id ) {
+		$config = self::segment_recipe_config( $id );
+		if ( ! $config ) {
+			return new \WP_Error( 'mint_recipe_not_available', __( 'This recipe is not available.', 'mrm' ), array( 'status' => 422 ) );
+		}
+
+		// The import route only needs read access, and this import writes a segment and a tag.
+		$allowed = call_user_func( PermissionManager::current_user_can( 'mint_manage_contact_cats' ) );
+		if ( true !== $allowed ) {
+			return new \WP_Error( 'mint_recipe_not_allowed', __( 'This recipe creates a segment and a tag, and you are not allowed to do that.', 'mrm' ), array( 'status' => 403 ) );
+		}
+
+		$repository = 'MailMintPro\\Mint\\Database\\Repositories\\SegmentRepository';
+		if ( ! $config['available'] || ! class_exists( $repository ) ) {
+			return new \WP_Error( 'mint_recipe_not_available', $config['not_available'], array( 'status' => 422 ) );
+		}
+
+		$segment_id = (int) get_option( $config['option'], 0 );
+		$segment    = $segment_id ? ContactGroupModel::get( $segment_id ) : null;
+		if ( ! is_array( $segment ) || 'segments' !== $segment['type'] ) {
+			$segment_id = (int) ( new $repository() )->create(
+				array(
+					'title' => $config['segment_title'],
+					'data'  => serialize( array( 'filters' => $config['rows'] ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- the segment editor's format.
+				)
+			);
+			if ( $segment_id ) {
+				update_option( $config['option'], $segment_id, false );
+				do_action( 'mailmint_contact_groups_updated', $segment_id );
+			}
+		}
+
+		$tag_id = (int) ContactGroupModel::is_group_exists( $config['tag'], 'tags' );
+		if ( ! $tag_id ) {
+			$tag_id = (int) ( new ContactGroupRepository( 'tags' ) )->create( array( 'title' => $config['tag'] ) );
+		}
+
+		if ( ! $segment_id || ! $tag_id ) {
+			return new \WP_Error( 'mint_recipe_failed', __( 'The segment or tag for this recipe could not be created.', 'mrm' ), array( 'status' => 500 ) );
+		}
+
+		return self::segment_data( $config, $segment_id, $tag_id );
+	}
+
+	/**
+	 * The steps of a segment recipe, in the shape the automation editor saves.
+	 *
+	 * @param array $config What the recipe is made of.
+	 * @param int   $segment_id The segment.
+	 * @param int   $tag_id The tag.
+	 * @return array
+	 */
+	private static function segment_data( array $config, $segment_id, $tag_id ) {
+		$title = $config['segment_title'];
+		// New on every import: the importer keeps a branch step's id, and a used id is not saved again.
+		$branch = substr( md5( wp_generate_uuid4() ), 0, 5 );
+		$tag    = array(
+			'step_id'      => $branch,
+			'key'          => 'addTag',
+			'type'         => 'action',
+			'settings'     => array(
+				'tag_settings' => array(
+					'tags' => array(
+						array(
+							'id'    => $tag_id,
+							'title' => $config['tag'],
+						),
+					),
+				),
+			),
+			'next_step_id' => '',
+		);
+
+		// The send step has no fallback: an empty sender fails the send.
+		$sender = (array) get_option( '_mrm_email_settings', Email::default_email_settings() );
+		$email  = EmailComposer::compose( array( 'sections' => $config['sections'] ) );
+
+		return array(
+			'trigger_name' => 'mint_add_to_segment',
+			'author'       => get_current_user_id(),
+			'steps'        => array(
+				array(
+					'step_id'  => 'start',
+					'key'      => 'mint_add_to_segment',
+					'type'     => 'trigger',
+					'settings' => array(
+						'segment_settings' => array(
+							'segment' => array(
+								'value' => $segment_id,
+								'label' => $title,
+							),
+							'entry'   => 'only_once',
+						),
+					),
+				),
+				array(
+					'step_id'  => 'mail',
+					'key'      => 'sendMail',
+					'type'     => 'action',
+					'settings' => array(
+						'message_data' => array(
+							'subject'            => $config['subject'],
+							'email_preview_text' => $config['preview'],
+							'sender_email'       => isset( $sender['from_email'] ) ? $sender['from_email'] : '',
+							'sender_name'        => isset( $sender['from_name'] ) ? $sender['from_name'] : '',
+							'reply_name'         => isset( $sender['reply_name'] ) ? $sender['reply_name'] : '',
+							'reply_email'        => isset( $sender['reply_email'] ) ? $sender['reply_email'] : '',
+							'body'               => is_wp_error( $email ) ? '' : $email['html'],
+							'json_body'          => is_wp_error( $email ) ? '' : array(
+								'content' => $email['json'],
+								'editor'  => 'advanced-builder',
+							),
+						),
+					),
+				),
+				array(
+					'step_id'  => 'wait',
+					'key'      => 'delay',
+					'type'     => 'action',
+					'settings' => array(
+						'delay_settings' => array(
+							'delay' => $config['delay'],
+							'unit'  => 'days',
+						),
+					),
+				),
+				array(
+					'step_id'              => 'check',
+					'key'                  => 'condition',
+					'type'                 => 'logical',
+					'settings'             => array(
+						'rules' => array(
+							'condition' => array(
+								array(
+									array(
+										'action'          => 'Contact Segment',
+										'param'           => 'saved_segment',
+										'name'            => 'Saved segment',
+										'condition_label' => 'is in',
+										'condition_value' => 'includes',
+										'value'           => array(),
+										'segmentValue'    => array(
+											array(
+												'id'    => $segment_id,
+												'title' => $title,
+											),
+										),
+										'action_type'     => 'segment_conditional_node',
+									),
+								),
+							),
+						),
+					),
+					'node_data'            => array(
+						'yes' => array( $tag ),
+						'no'  => array(),
+					),
+					'logical_next_step_id' => array(
+						'yes' => $branch,
+						'no'  => '',
+					),
+				),
+			),
+		);
 	}
 
 	/**

@@ -88,6 +88,10 @@ class ConnectorMintForm extends Automation_Connector {
 				'key'   => 'mint_create_contact',
 				'label' => 'Create Contact',
 			),
+			array(
+				'key'   => 'mint_custom_event',
+				'label' => 'Custom Event',
+			),
 		);
 		return $mm_triggers;
 	}

@@ -46,12 +46,21 @@ class UnsubscribeConfirmation {
 	 * @since 1.24.5
 	 */
 	public function disable_cache_for_survey_pages() {
-		$page_ids = array(
+		// The preference page shows a contact's name and masked email, so a cached
+		// copy would leak one contact's details to the next visitor.
+		$preference = get_option( '_mrm_general_preference', array() );
+		$page_ids   = array(
 			MrmCommon::get_page_id_by_slug( 'unsubscribe_confirmation' ),
 			MrmCommon::get_page_id_by_slug( 'unsubscribe_survey' ),
+			MrmCommon::get_page_id_by_slug( 'preference_page' ),
+			is_array( $preference ) && ! empty( $preference['preference_page_id'] ) ? (int) $preference['preference_page_id'] : 0,
 		);
 
-		if ( ! is_page( array_filter( $page_ids ) ) ) {
+		$post             = get_post();
+		$has_preference   = is_singular() && $post instanceof \WP_Post && has_shortcode( $post->post_content, 'preference_page' );
+		$is_personal_page = is_page( array_filter( $page_ids ) ) || $has_preference;
+
+		if ( ! $is_personal_page ) {
 			return;
 		}
 
