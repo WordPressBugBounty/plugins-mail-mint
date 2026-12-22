@@ -1,9 +1,0 @@
-{
-  "tool": "phpunit",
-  "gate": null,
-  "additionalTools": ["jest (wp-scripts test-unit-js)"],
-  "e2eTool": "cypress",
-  "testDir": "tests/unit-test/php",
-  "filePattern": "test-*.php",
-  "packageManager": "npm"
-}

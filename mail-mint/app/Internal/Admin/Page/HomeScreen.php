@@ -247,7 +247,7 @@ class HomeScreen {
 
 	public function mint_delete_promotional_banner( $payload ){
 		check_ajax_referer( 'promotional_banner_nonce', 'nonce' );
-		update_option('_is_show_black_friday_26_banner', 'no' );
+		update_option('_is_show_holiday_2026_banner', 'no' );
 		return [
             'success' => true,
         ];
@@ -387,7 +387,7 @@ class HomeScreen {
 			new DBUpgradeNotice();
 		}
 
-		new SpecialOccasionBanner('black-friday-2026', '2026-11-21 00:00:00', '2026-12-11 23:59:59');
+		new SpecialOccasionBanner('holiday-2026', '2026-12-22 00:00:00', '2027-01-08 23:59:59');
 
         if( 'toplevel_page_mrm-admin' === $current_screen->base){
             remove_all_actions( 'admin_notices' );
@@ -396,7 +396,7 @@ class HomeScreen {
 				new DBUpgradeNotice();
 			}
 
-			new SpecialOccasionBanner('black-friday-2026', '2026-11-21 00:00:00', '2026-12-11 23:59:59');
+			new SpecialOccasionBanner('holiday-2026', '2026-12-22 00:00:00', '2027-01-08 23:59:59');
         }
 
         if( 'mail-mint_page_mint-mail-automation-editor' === $current_screen->base){

@@ -13,6 +13,13 @@ use MRM\Common\MrmCommon;
  */
 class SpecialOccasionBanner
 {
+    /**
+     * Site-time datetime when the logo switches from Merry Christmas to Happy New Year.
+     *
+     * @var string
+     */
+    const NEW_YEAR_START = '2027-01-01 00:00:00';
+
 
     /**
      * The occasion identifier.
@@ -56,24 +63,6 @@ class SpecialOccasionBanner
     }
 
     /**
-     * Calculate time remaining until the Black Friday sale ends
-     *
-     * @return array Time remaining in days, hours, minutes and seconds, zero-padded.
-     */
-    function mint_get_promotional_countdown()
-    {
-        $diff = max(0, $this->end_date - current_time('timestamp'));
-
-        return array(
-            'days'  => sprintf('%02d', floor($diff / (60 * 60 * 24))),
-            'hours' => sprintf('%02d', floor(($diff % (60 * 60 * 24)) / (60 * 60))),
-            'mins'  => sprintf('%02d', floor(($diff % (60 * 60)) / 60)),
-            'secs'  => sprintf('%02d', $diff % 60),
-        );
-    }
-
-
-    /**
      * Displays the special occasion banner if the current date and time are within the specified range.
      */
     public function display_banner()
@@ -81,13 +70,13 @@ class SpecialOccasionBanner
         $screen = get_current_screen();
         $promotional_notice_pages = ['dashboard', 'plugins', 'toplevel_page_mrm-admin'];
         $current_date_time = current_time('timestamp');
-        $btn_link = 'https://getwpfunnels.com/pricing/?utm_source=plugin&utm_medium=dashboard-banner-mm&utm_campaign=bfcm2026';
+        $btn_link = 'https://getwpfunnels.com/pricing/?utm_source=plugin&utm_medium=dashboard-banner-mm&utm_campaign=holiday2026';
 
         if (!in_array($screen->id, $promotional_notice_pages)) {
             return;
         }
 
-        if (defined('MAIL_MINT_PRO_VERSION') || ($current_date_time < $this->start_date || $current_date_time > $this->end_date) || 'no' === get_option('_is_show_black_friday_26_banner')) {
+        if (defined('MAIL_MINT_PRO_VERSION') || ($current_date_time < $this->start_date || $current_date_time > $this->end_date) || 'no' === get_option('_is_show_holiday_2026_banner')) {
             return;
         }
 
@@ -96,39 +85,28 @@ class SpecialOccasionBanner
             return;
         }
 
-        $countdown = $this->mint_get_promotional_countdown();
-        $countdown_labels = array(
-            'days'  => __('Day', 'mrm'),
-            'hours' => __('Hr', 'mrm'),
-            'mins'  => __('Min', 'mrm'),
-            'secs'  => __('Sec', 'mrm'),
-        );
         ?>
 
         <div class="gwpf-promotional-notice mailmint-promotional-notice <?php echo esc_attr($this->occasion); ?>-banner notice wp-exclude-emoji">
-            <section class="mint-bf-banner" aria-label="<?php esc_attr_e('Mail Mint Black Friday offer', 'mrm'); ?>">
-                <div class="mint-bf-banner__content">
-                    <figure class="mint-bf-banner__logo">
-                        <img src="<?php echo esc_url(MRM_DIR_URL . 'admin/assets/images/promotional/black-friday.webp'); ?>" alt="<?php esc_attr_e('Black Friday', 'mrm'); ?>" width="87" height="56">
+            <section class="mint-xmas-banner" aria-label="<?php esc_attr_e('Mail Mint Christmas offer', 'mrm'); ?>">
+                <?php
+                $is_new_year = $current_date_time >= strtotime(self::NEW_YEAR_START);
+                $logo_file = $is_new_year ? 'happy-new-year.png' : 'merry-christmas.png';
+                $logo_w    = $is_new_year ? 123 : 84;
+                $logo_h    = $is_new_year ? 43 : 50;
+                ?>
+                <div class="mint-xmas-banner__content<?php echo $is_new_year ? ' mint-xmas-banner__content--new-year' : ''; ?>">
+                    <figure class="mint-xmas-banner__logo">
+                        <img src="<?php echo esc_url(MRM_DIR_URL . 'admin/assets/images/promotional/' . $logo_file); ?>" alt="<?php echo $is_new_year ? esc_attr__( 'Happy New Year 2027', 'mrm' ) : esc_attr__( 'Merry Christmas', 'mrm' ); ?>" width="<?php echo (int) $logo_w; ?>" height="<?php echo (int) $logo_h; ?>">
                     </figure>
 
-                    <div class="mint-bf-banner__text">
-                        <span class="mint-bf-banner__title"><?php esc_html_e('Biggest Sale of The Year', 'mrm'); ?></span>
-                        <span class="mint-bf-banner__offer"><?php esc_html_e('GET 40% OFF!', 'mrm'); ?></span>
-                    </div>
+                    <p class="mint-xmas-banner__text">
+                        <?php esc_html_e('Get Ready To Sell More Next Year With', 'mrm'); ?>
+                        <span class="mint-xmas-banner__offer"><?php esc_html_e('30% OFF!', 'mrm'); ?></span>
+                    </p>
 
-                    <div class="mint-bf-banner__timer" id="mint-bf-countdown" data-remaining="<?php echo esc_attr(max(0, $this->end_date - $current_date_time)); ?>">
-                        <span class="screen-reader-text"><?php esc_html_e('Offer countdown', 'mrm'); ?></span>
-                        <?php foreach ($countdown_labels as $unit => $label) : ?>
-                            <div class="mint-bf-banner__timer-box">
-                                <span class="mint-bf-banner__timer-num" data-unit="<?php echo esc_attr($unit); ?>"><?php echo esc_html($countdown[$unit]); ?></span>
-                                <span class="mint-bf-banner__timer-unit"><?php echo esc_html($label); ?></span>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-
-                    <a href="<?php echo esc_url($btn_link); ?>" class="mint-bf-banner__cta" target="_blank" rel="noopener noreferrer">
-                        <?php esc_html_e('Claim Your Deal', 'mrm'); ?>
+                    <a href="<?php echo esc_url($btn_link); ?>" class="mint-xmas-banner__cta" target="_blank" rel="noopener noreferrer">
+                        <?php esc_html_e('View Offer', 'mrm'); ?>
                         <svg width="10" height="10" fill="none" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M1 9L9 1m0 0H2.5M9 1v6.5"/></svg>
                     </a>
                 </div>
@@ -138,44 +116,6 @@ class SpecialOccasionBanner
                 </button>
             </section>
         </div>
-
-        <script>
-            (function() {
-                var timer = document.getElementById('mint-bf-countdown');
-                if (!timer) {
-                    return;
-                }
-
-                var remaining = parseInt(timer.getAttribute('data-remaining'), 10) || 0;
-                var endAt = Date.now() + remaining * 1000;
-                var nodes = {};
-                timer.querySelectorAll('[data-unit]').forEach(function(node) {
-                    nodes[node.getAttribute('data-unit')] = node;
-                });
-
-                function pad(n) {
-                    return n < 10 ? '0' + n : String(n);
-                }
-
-                function tick() {
-                    var diff = Math.max(0, Math.floor((endAt - Date.now()) / 1000));
-                    nodes.days.textContent  = pad(Math.floor(diff / 86400));
-                    nodes.hours.textContent = pad(Math.floor((diff % 86400) / 3600));
-                    nodes.mins.textContent  = pad(Math.floor((diff % 3600) / 60));
-                    nodes.secs.textContent  = pad(diff % 60);
-
-                    if (diff <= 0) {
-                        clearInterval(interval);
-                        var notice = timer.closest('.gwpf-promotional-notice');
-                        if (notice) {
-                            notice.style.display = 'none';
-                        }
-                    }
-                }
-
-                var interval = setInterval(tick, 1000);
-            })();
-        </script>
     <?php
     }
 
@@ -230,6 +170,22 @@ class SpecialOccasionBanner
                 font-display: swap;
             }
 
+            @font-face {
+                font-family: 'Mint Promo Circular';
+                src: url(<?php echo esc_url($font_url . 'CircularStd-Book.woff2'); ?>) format('woff2');
+                font-weight: 400;
+                font-style: normal;
+                font-display: swap;
+            }
+
+            @font-face {
+                font-family: 'Mint Promo Circular';
+                src: url(<?php echo esc_url($font_url . 'CircularStd-Bold.woff2'); ?>) format('woff2');
+                font-weight: 700;
+                font-style: normal;
+                font-display: swap;
+            }
+
             /* Never promote inside the setup wizard. */
             html.mrm-setup-wizard .mailmint-promotional-notice {
                 display: none !important;
@@ -244,139 +200,126 @@ class SpecialOccasionBanner
                 box-shadow: none !important;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner,
-            .mailmint-promotional-notice .mint-bf-banner * {
+            .mailmint-promotional-notice .mint-xmas-banner,
+            .mailmint-promotional-notice .mint-xmas-banner * {
                 box-sizing: border-box;
             }
 
-            /* Measured from the 1920px design: 70px bar, content block centered. */
-            .mailmint-promotional-notice .mint-bf-banner {
+            /* Measured from the 1920px design: 60px bar, content block centered. */
+            .mailmint-promotional-notice .mint-xmas-banner {
                 position: relative;
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                min-height: 70px;
-                padding: 7px 64px;
-                background: #040317;
+                min-height: 60px;
+                padding: 0 64px;
+                background-color: #211183;
+                background-image: linear-gradient(101.59deg, #02c4fb -6.28%, #211183 7.75%, #211183 82.48%, #affe4b 112.73%);
                 color: #fff;
-                font-family: 'Mint Promo Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+                font-family: 'Mint Promo Circular', 'Mint Promo Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__content {
+            .mailmint-promotional-notice .mint-xmas-banner__content {
                 display: flex;
                 align-items: center;
                 justify-content: center;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__logo {
+            .mailmint-promotional-notice .mint-xmas-banner__logo {
                 flex-shrink: 0;
-                width: 87px;
-                height: 56px;
-                margin: 0 30px 0 0;
+                width: 84px;
+                height: 50px;
+                margin: 0 15px 0 0;
                 padding: 0;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__logo img {
+            .mailmint-promotional-notice .mint-xmas-banner__logo img {
                 display: block;
-                width: 87px;
-                height: 56px;
+                width: 84px;
+                height: 50px;
                 max-width: none;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__text {
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-                margin-right: 47px;
-                white-space: nowrap;
-            }
-
-            .mailmint-promotional-notice .mint-bf-banner__title {
+            .mailmint-promotional-notice .mint-xmas-banner__text {
+                margin: 0 19px 0 0;
                 font-size: 16px;
                 font-weight: 400;
-                line-height: 1.2;
-                letter-spacing: -0.2px;
+                line-height: 30px;
+                text-transform: capitalize;
                 color: #fff;
+                white-space: nowrap;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__offer {
-                font-size: 24px;
-                font-weight: 800;
-                line-height: 1.2;
-                color: #D86F2E;
-            }
-
-            .mailmint-promotional-notice .mint-bf-banner__timer {
-                display: flex;
-                align-items: center;
-                gap: 2px;
-                margin-right: 81px;
-            }
-
-            .mailmint-promotional-notice .mint-bf-banner__timer-box {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                gap: 7px;
-                width: 54px;
-                height: 50px;
-                background: #0B0A12;
-                border: 1px solid #2E2A6E;
-                border-radius: 4px;
-            }
-
-            .mailmint-promotional-notice .mint-bf-banner__timer-num {
-                font-size: 20px;
+            .mailmint-promotional-notice .mint-xmas-banner__offer {
                 font-weight: 700;
-                line-height: 20px;
-                color: #fff;
-                font-variant-numeric: tabular-nums;
+                color: #02c4fb;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__timer-unit {
-                font-size: 12px;
-                font-weight: 400;
-                line-height: 12px;
-                text-transform: uppercase;
-                color: #fff;
+            /* New Year phase: 123x43 logo, 36px logo-to-text gap. */
+            .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo {
+                position: relative;
+                width: 123px;
+                height: 43px;
+                margin-right: 36px;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__cta {
+            .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo img {
+                width: 123px;
+                height: 43px;
+            }
+
+            /* 1px x 33px divider, 18px after the logo (17px before the text). */
+            .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo::after {
+                content: '';
+                position: absolute;
+                top: 50%;
+                left: calc(100% + 18px);
+                width: 1px;
+                height: 33px;
+                margin-top: -16.5px;
+                background: rgba(90, 65, 147, .7);
+            }
+
+            .mailmint-promotional-notice .mint-xmas-banner__cta {
                 display: inline-flex;
                 align-items: center;
-                gap: 12px;
-                height: 38px;
-                padding: 0 19px;
-                font-size: 15px;
-                font-weight: 600;
-                line-height: 1;
-                letter-spacing: -0.15px;
-                color: #000;
+                justify-content: center;
+                gap: 6px;
+                flex-shrink: 0;
+                width: 119px;
+                height: 32px;
+                padding: 0;
+                font-family: 'Mint Promo Inter', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+                font-size: 14px;
+                font-weight: 700;
+                line-height: 12px;
+                letter-spacing: -0.084px;
+                color: #1a0d65;
                 text-decoration: none;
                 white-space: nowrap;
-                background: #ffffff;
-                border-radius: 4px;
-                box-shadow: none;
-                transition: background-color .2s ease, transform .15s ease;
+                background: #fff;
+                border-radius: 100px;
+                box-shadow: 0 4px 10px rgba(110, 66, 211, .3);
+                transition: transform .15s ease, box-shadow .2s ease;
             }
 
-            .mailmint-promotional-notice .mint-bf-banner__cta:hover,
-            .mailmint-promotional-notice .mint-bf-banner__cta:focus {
-                color: #000;
-                background: #f0f0f0;
-                box-shadow: none;
+            .mailmint-promotional-notice .mint-xmas-banner__cta:hover,
+            .mailmint-promotional-notice .mint-xmas-banner__cta:focus,
+            .mailmint-promotional-notice .mint-xmas-banner__cta:visited {
+                color: #1a0d65;
+                text-decoration: none;
+            }
+
+            .mailmint-promotional-notice .mint-xmas-banner__cta:hover,
+            .mailmint-promotional-notice .mint-xmas-banner__cta:focus {
                 transform: translateY(-1px);
-            }
-
-            .mailmint-promotional-notice .mint-bf-banner__cta:visited {
-                color: #000;
+                box-shadow: 0 6px 14px rgba(110, 66, 211, .4);
             }
 
             .mailmint-promotional-notice .close-promotional-banner {
                 position: absolute;
                 top: 50%;
-                right: 33px;
+                right: 24px;
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -384,7 +327,7 @@ class SpecialOccasionBanner
                 height: 30px;
                 margin-top: -15px;
                 padding: 0;
-                color: #7e7e7e;
+                color: rgba(255, 255, 255, .7);
                 background: transparent;
                 border: none;
                 border-radius: 50%;
@@ -399,42 +342,94 @@ class SpecialOccasionBanner
                 outline: none;
             }
 
-            @media only screen and (max-width: 1280px) {
-                .mailmint-promotional-notice .mint-bf-banner {
-                    padding: 7px 56px 7px 24px;
-                }
-
-                .mailmint-promotional-notice .mint-bf-banner__text {
-                    margin-right: 28px;
-                }
-
-                .mailmint-promotional-notice .mint-bf-banner__timer {
-                    margin-right: 40px;
-                }
-            }
-
             @media only screen and (max-width: 1080px) {
-                .mailmint-promotional-notice .mint-bf-banner {
-                    padding: 14px 48px 14px 20px;
+                .mailmint-promotional-notice .mint-xmas-banner {
+                    /* 50px logo + 5px + 5px = 60px bar on one line. */
+                    padding: 5px 48px 5px 20px;
                 }
 
-                .mailmint-promotional-notice .mint-bf-banner__content {
+                .mailmint-promotional-notice .mint-xmas-banner__content {
                     flex-wrap: wrap;
-                    gap: 12px 20px;
+                    gap: 6px 15px;
                 }
 
-                .mailmint-promotional-notice .mint-bf-banner__logo,
-                .mailmint-promotional-notice .mint-bf-banner__text,
-                .mailmint-promotional-notice .mint-bf-banner__timer {
+                .mailmint-promotional-notice .mint-xmas-banner__logo,
+                .mailmint-promotional-notice .mint-xmas-banner__text {
                     margin-right: 0;
                 }
 
+                .mailmint-promotional-notice .mint-xmas-banner__text {
+                    white-space: normal;
+                }
+
+                /* Keep the 36px logo-to-text gap (15px flex gap + 21px). */
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo {
+                    margin-right: 21px;
+                }
+
                 .mailmint-promotional-notice .close-promotional-banner {
-                    top: 10px;
                     right: 8px;
-                    margin-top: 0;
                 }
             }
+            /* New Year phase, 783-1080px: the 123x43 logo + 36px gap + divider is ~60px wider than the Christmas lockup, so scale it down to keep one 60px line clear of the close button. */
+            @media only screen and (min-width: 783px) and (max-width: 1080px) {
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo {
+                    width: 92px;
+                    height: 32px;
+                    margin-right: 0;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo img {
+                    width: 92px;
+                    height: 32px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo::after {
+                    display: none;
+                }
+            }
+            /* 783-920px: the admin menu leaves too little room, so tighten the lockup (smaller logo, 12px copy, 100px CTA) to keep one 60px line clear of the close button. */
+            @media only screen and (min-width: 783px) and (max-width: 920px) {
+                .mailmint-promotional-notice .mint-xmas-banner {
+                    padding: 5px 46px 5px 16px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__content {
+                    flex-wrap: nowrap;
+                    gap: 0 10px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__text {
+                    font-size: 12px;
+                    line-height: 20px;
+                    white-space: nowrap;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__cta {
+                    width: 100px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__logo {
+                    width: 60px;
+                    height: 36px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__logo img {
+                    width: 60px;
+                    height: 36px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo {
+                    width: 80px;
+                    height: 28px;
+                }
+
+                .mailmint-promotional-notice .mint-xmas-banner__content--new-year .mint-xmas-banner__logo img {
+                    width: 80px;
+                    height: 28px;
+                }
+            }
+
         </style>
 
 <?php

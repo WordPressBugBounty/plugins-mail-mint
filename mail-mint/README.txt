@@ -5,7 +5,7 @@ Tags: woocommerce emails, email automation, email marketing, AI, email, newslett
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag:  1.32.5
+Stable tag:  1.32.6
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -585,6 +585,9 @@ No! The AI Assistant at Mail Mint will not push anything live or change anything
 10. Visual Automation Workflow
 
 == Changelog ==
+= 1.32.6 (2026-12-22) =
+* New: Holiday 2026 promotional banner in the admin dashboard.
+
 = 1.32.5 (2026-12-17) =
 * New: Advanced segment builder with AND/OR groups, nesting, and operators. (Pro)
 * New: Use saved segments in campaigns, automations, and exclusions. (Pro)
